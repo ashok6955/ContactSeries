@@ -400,8 +400,17 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                     });
                     try {
                         List<ContactItem> working = new ArrayList<>(loaded);
-                        int dupCleaned = repo.cleanAllDuplicates(working, (d, t) ->
-                                runOnUiThread(() -> tvStatus.setText("🧹 डबल साफ: " + d + " / " + t)));
+                        final long dupStartMs = System.currentTimeMillis();
+                        int dupCleaned = repo.cleanAllDuplicates(working, (d, t) -> {
+                            long elapsedSec = Math.max(1L, (System.currentTimeMillis() - dupStartMs) / 1000L);
+                            String etaText = "";
+                            if (d >= 50 && t > d) {
+                                long remSec = ((long) (t - d) * elapsedSec) / d;
+                                etaText = remSec >= 60 ? (" (~" + ((remSec + 59) / 60) + " min बाकी)") : (" (~" + remSec + " sec बाकी)");
+                            }
+                            final String msg = "🧹 डबल साफ: " + d + " / " + t + etaText;
+                            runOnUiThread(() -> tvStatus.setText(msg));
+                        });
                         ContactRepository.SyncResult sr = repo.autoFourPhoneSync(working, msg ->
                                 runOnUiThread(() -> tvStatus.setText(msg)));
                         if ((dupCleaned > 0 || sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {

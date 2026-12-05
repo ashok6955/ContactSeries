@@ -74,7 +74,9 @@ public class ContactRepository {
             "com.google.android.apps.tachyon",
             "com.google.android.gms",
             "com.google.android.apps.dynamite",
-            "com.linkedin.android"
+            "com.linkedin.android",
+            "org.thoughtcrime.securesms",
+            "im.molly.app"
     ));
 
     private final Context context;
@@ -555,11 +557,12 @@ public class ContactRepository {
 
         ContentResolver cr = context.getContentResolver();
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
-        List<HistoryEntry> newHistory = new ArrayList<>(duplicates.size());
+        List<HistoryEntry> newHistory = new ArrayList<>(Math.min(duplicates.size(), 500));
         int done = 0;
 
-        // Batch delete using WHERE _id IN (...) in chunks of 300 so MIUI/Android deletes 300 rows per SQLite call
-        final int CHUNK = 300;
+        // Batch delete using WHERE _id IN (...) in chunks of 50 so UI updates every few seconds
+        // and MIUI ContactsProvider doesn't hold the SQLite write lock for 45+ seconds per batch.
+        final int CHUNK = 50;
         StringBuilder inClause = new StringBuilder();
         ArrayList<ContentProviderOperation> ops = new ArrayList<>(1);
         for (int start = 0; start < duplicates.size(); start += CHUNK) {
@@ -571,15 +574,17 @@ public class ContactRepository {
                 if (inClause.length() > 0) inClause.append(',');
                 inClause.append(dup.primaryRawId);
 
-                HistoryEntry dh = new HistoryEntry();
-                dh.rawContactId = dup.primaryRawId;
-                dh.contactId = dup.contactId;
-                dh.oldName = dup.displayName.isEmpty() ? "(नाम खाली)" : dup.displayName;
-                dh.newName = "Dup of " + (keeper != null ? keeper.displayName : "");
-                dh.phone = dup.phone;
-                dh.time = nowStr;
-                dh.category = CAT_DELETED_DUP;
-                newHistory.add(dh);
+                if (newHistory.size() < 500) {
+                    HistoryEntry dh = new HistoryEntry();
+                    dh.rawContactId = dup.primaryRawId;
+                    dh.contactId = dup.contactId;
+                    dh.oldName = dup.displayName.isEmpty() ? "(नाम खाली)" : dup.displayName;
+                    dh.newName = "Dup of " + (keeper != null ? keeper.displayName : "");
+                    dh.phone = dup.phone;
+                    dh.time = nowStr;
+                    dh.category = CAT_DELETED_DUP;
+                    newHistory.add(dh);
+                }
             }
 
             ops.clear();
