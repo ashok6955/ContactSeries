@@ -57,6 +57,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     private TextView tvStats, tvStatus;
     private EditText etSearch, etFraudPhone;
     private Button btnModeNormal, btnModeFraud, btnModeGroup, btnPasteSave, btnEditSelected, btnHistory;
+    private Button btnSel1, btnSel5, btnSelAll;
     private ProgressBar progressBar;
 
     private String activeMode = ContactRepository.CAT_SERIES;
@@ -93,9 +94,13 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         btnModeFraud.setOnClickListener(v -> setMode(ContactRepository.CAT_FRAUD));
         btnModeGroup.setOnClickListener(v -> setMode(ContactRepository.CAT_GROUP));
 
-        findViewById(R.id.btnSel1).setOnClickListener(v -> selectFirstNUnedited(1));
-        findViewById(R.id.btnSel5).setOnClickListener(v -> selectFirstNUnedited(5));
-        findViewById(R.id.btnSelAll).setOnClickListener(v -> selectFirstNUnedited(Integer.MAX_VALUE));
+        btnSel1 = findViewById(R.id.btnSel1);
+        btnSel5 = findViewById(R.id.btnSel5);
+        btnSelAll = findViewById(R.id.btnSelAll);
+
+        btnSel1.setOnClickListener(v -> selectFirstNUnedited(1));
+        btnSel5.setOnClickListener(v -> selectFirstNUnedited(5));
+        btnSelAll.setOnClickListener(v -> selectFirstNUnedited(Integer.MAX_VALUE));
         findViewById(R.id.btnClearSel).setOnClickListener(v -> clearSelection());
 
         btnEditSelected.setOnClickListener(v -> runBatchEdit(activeMode));
@@ -395,26 +400,40 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         ));
     }
 
+    private void updateSelHighlight(int activeLimit) {
+        btnSel1.setBackgroundTintList(ColorStateList.valueOf(activeLimit == 1 ? 0xFF0284C7 : 0xFF334155));
+        btnSel1.setTextColor(activeLimit == 1 ? 0xFFFFFFFF : 0xFFF1F5F9);
+        btnSel5.setBackgroundTintList(ColorStateList.valueOf(activeLimit == 5 ? 0xFF0284C7 : 0xFF334155));
+        btnSel5.setTextColor(activeLimit == 5 ? 0xFFFFFFFF : 0xFFF1F5F9);
+        btnSelAll.setBackgroundTintList(ColorStateList.valueOf(activeLimit == Integer.MAX_VALUE ? 0xFF0284C7 : 0xFF334155));
+        btnSelAll.setTextColor(activeLimit == Integer.MAX_VALUE ? 0xFFFFFFFF : 0xFFF1F5F9);
+    }
+
     private void selectFirstNUnedited(int limit) {
+        updateSelHighlight(limit);
+        for (ContactItem item : allContacts) {
+            item.selected = false;
+        }
         int count = 0;
-        for (ContactItem item : adapter.getVisibleItems()) {
-            if (!item.isTagged() && count < limit) {
+        List<ContactItem> visible = adapter.getVisibleItems();
+        for (ContactItem item : visible) {
+            if (!item.isTagged()) {
                 item.selected = true;
                 count++;
-            } else if (limit != Integer.MAX_VALUE) {
-                item.selected = false;
+                if (count >= limit) break;
             }
         }
         adapter.notifyDataSetChanged();
-        onSelectionChanged();
+        onSelectionChanged(count);
     }
 
     private void clearSelection() {
+        updateSelHighlight(1);
         for (ContactItem item : allContacts) {
             item.selected = false;
         }
         adapter.notifyDataSetChanged();
-        onSelectionChanged();
+        onSelectionChanged(0);
     }
 
     private List<ContactItem> getSelectedItems() {
@@ -427,7 +446,14 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
     @Override
     public void onSelectionChanged() {
-        int count = getSelectedItems().size();
+        int count = 0;
+        for (ContactItem item : allContacts) {
+            if (item.selected) count++;
+        }
+        onSelectionChanged(count);
+    }
+
+    private void onSelectionChanged(int count) {
         String label = ContactRepository.CAT_FRAUD.equals(activeMode)
                 ? "Fraud (" + count + ")"
                 : (ContactRepository.CAT_GROUP.equals(activeMode) ? "Group (" + count + ")" : "Normal (" + count + ")");

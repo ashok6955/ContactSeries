@@ -162,11 +162,11 @@
             android:id="@+id/btnSel1"
             android:layout_width="44dp"
             android:layout_height="36dp"
-            android:backgroundTint="#334155"
+            android:backgroundTint="#0284C7"
             android:minWidth="0dp"
             android:paddingHorizontal="4dp"
             android:text="1"
-            android:textColor="#F1F5F9"
+            android:textColor="#FFFFFF"
             android:textSize="12sp" />
 
         <Button
@@ -186,12 +186,12 @@
             android:layout_width="54dp"
             android:layout_height="36dp"
             android:layout_marginStart="4dp"
-            android:backgroundTint="#0284C7"
+            android:backgroundTint="#334155"
             android:minWidth="0dp"
             android:paddingHorizontal="4dp"
             android:text="All"
             android:textAllCaps="false"
-            android:textColor="#FFFFFF"
+            android:textColor="#F1F5F9"
             android:textSize="12sp" />
 
         <Button
