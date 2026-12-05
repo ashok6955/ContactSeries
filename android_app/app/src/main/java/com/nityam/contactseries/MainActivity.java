@@ -388,18 +388,20 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 focusIncomingContact();
             });
 
-            // Automatic 4-phone background sync via Firebase shared_master on dedicated syncExecutor
+            // Automatic Duplicate Cleanup + 4-phone background sync on dedicated syncExecutor
             if (!isUpdatingBatch) {
                 syncExecutor.execute(() -> {
                     if (isUpdatingBatch) return;
                     runOnUiThread(() -> {
                         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                         tvStatus.setVisibility(View.VISIBLE);
-                        tvStatus.setText("🔄 4-Phone Sync: Firebase से मिलान चल रहा है...");
+                        tvStatus.setText("🧹 डबल नंबर चेक + 🔄 4-Phone Sync चल रहा है...");
                     });
                     try {
-                        ContactRepository.SyncResult sr = repo.autoFourPhoneSync(new ArrayList<>(loaded));
-                        if ((sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
+                        List<ContactItem> working = new ArrayList<>(loaded);
+                        int dupCleaned = repo.cleanAllDuplicates(working, null);
+                        ContactRepository.SyncResult sr = repo.autoFourPhoneSync(working);
+                        if ((dupCleaned > 0 || sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
                             List<ContactItem> refreshed = repo.loadAllContacts();
                             String refStats = String.format(
                                     "कुल: %d | %s | %s | %s",
@@ -418,13 +420,13 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                                 tvStats.setText(refStats);
                                 applyFilter();
                                 tvStatus.setVisibility(View.VISIBLE);
-                                tvStatus.setText("✅ Sync पूरा: " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े, " + sr.pushedToMaster + " भेजे");
+                                tvStatus.setText("✅ Auto: " + dupCleaned + " डबल साफ, " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े!");
                             });
                         } else {
                             runOnUiThread(() -> {
                                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                                 tvStatus.setVisibility(View.VISIBLE);
-                                tvStatus.setText("✅ 4-Phone Sync पूरा (सब अप-टू-डेट है • " + sr.pushedToMaster + " भेजे)");
+                                tvStatus.setText("✅ सब अप-टू-डेट है (0 डबल • " + sr.pushedToMaster + " भेजे)");
                             });
                         }
                     } catch (Exception e) {
