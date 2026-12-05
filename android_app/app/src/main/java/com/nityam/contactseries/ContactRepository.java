@@ -577,8 +577,11 @@ public class ContactRepository {
             dh.category = CAT_DELETED_DUP;
             newHistory.add(dh);
 
-            if (ops.size() >= 40 || i == duplicates.size() - 1) {
-                cr.applyBatch(ContactsContract.AUTHORITY, ops);
+            if (ops.size() >= 100 || i == duplicates.size() - 1) {
+                try {
+                    cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                } catch (Exception ignored) {
+                }
                 ops.clear();
                 done = i + 1;
                 if (listener != null) listener.onProgress(done, duplicates.size());
@@ -1012,10 +1015,19 @@ public class ContactRepository {
      * - Renames mismatched local contacts to match master (with Undo history).
      * - Adds missing master contacts to this phone (with Undo history).
      */
+    public interface SyncProgressListener {
+        void onStage(String message);
+    }
+
     public synchronized SyncResult autoFourPhoneSync(List<ContactItem> allContacts) throws Exception {
+        return autoFourPhoneSync(allContacts, null);
+    }
+
+    public synchronized SyncResult autoFourPhoneSync(List<ContactItem> allContacts, SyncProgressListener syncListener) throws Exception {
         SyncResult res = new SyncResult();
         String fbUrl = getFirebaseUrl();
         if (fbUrl.isEmpty()) return res;
+        if (syncListener != null) syncListener.onStage("🔄 Firebase से लिस्ट पढ़ी जा रही है...");
 
         String masterUrl = fbUrl + "/shared_master.json";
         HttpURLConnection getConn = (HttpURLConnection) new URL(masterUrl).openConnection();
@@ -1077,7 +1089,9 @@ public class ContactRepository {
         }
 
         if (patchPayload.length() > 0) {
-            // Send in chunks of 400 keys so huge 61K phones never timeout
+            // Send in chunks of 800 keys for fast upload
+            int totalPush = patchPayload.length();
+            int pushedSoFar = 0;
             JSONObject chunk = new JSONObject();
             java.util.Iterator<String> pKeys = patchPayload.keys();
             int countInChunk = 0;
@@ -1085,7 +1099,11 @@ public class ContactRepository {
                 String k = pKeys.next();
                 chunk.put(k, patchPayload.get(k));
                 countInChunk++;
-                if (countInChunk >= 400 || !pKeys.hasNext()) {
+                pushedSoFar++;
+                if (countInChunk >= 800 || !pKeys.hasNext()) {
+                    if (syncListener != null) {
+                        syncListener.onStage("☁️ Firebase पर भेज रहा है: " + pushedSoFar + " / " + totalPush);
+                    }
                     HttpURLConnection patchConn = (HttpURLConnection) new URL(masterUrl).openConnection();
                     patchConn.setRequestMethod("PATCH");
                     patchConn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
@@ -1107,10 +1125,14 @@ public class ContactRepository {
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
         List<HistoryEntry> newHistory = new ArrayList<>();
+        List<String> batchTransferLogs = new ArrayList<>();
         String myDevice = getDeviceTag();
+        int totalMaster = master.length();
+        int scanned = 0;
 
         java.util.Iterator<String> keys = master.keys();
         while (keys.hasNext()) {
+            scanned++;
             String phoneNorm = keys.next();
             JSONObject obj = master.optJSONObject(phoneNorm);
             if (obj == null) continue;
@@ -1139,8 +1161,8 @@ public class ContactRepository {
                     he.category = detectCategoryFromName(masterName);
                     newHistory.add(he);
                     res.renamedLocally++;
-                    if (res.renamedLocally <= 150) {
-                        appendTransferLog(nowStr + " • " + srcDevice + " → " + myDevice + "\n" + masterName + " ← " + (localName.isEmpty() ? "(खाली)" : localName) + " (" + local.phone + ")");
+                    if (batchTransferLogs.size() < 150) {
+                        batchTransferLogs.add(nowStr + " • " + srcDevice + " → " + myDevice + "\n" + masterName + " ← " + (localName.isEmpty() ? "(खाली)" : localName) + " (" + local.phone + ")");
                     }
                 }
             } else {
@@ -1175,17 +1197,20 @@ public class ContactRepository {
                 he.category = detectCategoryFromName(masterName);
                 newHistory.add(he);
                 res.addedLocally++;
-                if (res.addedLocally <= 150) {
-                    appendTransferLog(nowStr + " • " + srcDevice + " → " + myDevice + "\n📲 नया जुड़ा: " + masterName + " (" + masterPhone + ")");
+                if (batchTransferLogs.size() < 250) {
+                    batchTransferLogs.add(nowStr + " • " + srcDevice + " → " + myDevice + "\n📲 नया जुड़ा: " + masterName + " (" + masterPhone + ")");
                 }
             }
 
-            if (ops.size() >= 36) {
+            if (ops.size() >= 90) {
                 try {
                     cr.applyBatch(ContactsContract.AUTHORITY, ops);
                 } catch (Exception ignored) {
                 }
                 ops.clear();
+                if (syncListener != null) {
+                    syncListener.onStage("📲 Sync हो रहा है: " + scanned + " / " + totalMaster + " (अपडेट: " + res.renamedLocally + ", नए: " + res.addedLocally + ")");
+                }
             }
         }
 
@@ -1200,7 +1225,10 @@ public class ContactRepository {
             appendHistory(newHistory);
         }
         if (res.pushedToMaster > 0) {
-            appendTransferLog(nowStr + " • " + myDevice + " → Firebase\n☁️ " + res.pushedToMaster + " कॉन्टैक्ट्स भेजे गए");
+            batchTransferLogs.add(0, nowStr + " • " + myDevice + " → Firebase\n☁️ " + res.pushedToMaster + " कॉन्टैक्ट्स भेजे गए");
+        }
+        for (int i = batchTransferLogs.size() - 1; i >= 0; i--) {
+            appendTransferLog(batchTransferLogs.get(i));
         }
         return res;
     }

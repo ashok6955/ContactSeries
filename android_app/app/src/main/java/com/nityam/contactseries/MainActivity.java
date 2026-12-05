@@ -399,8 +399,10 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                     });
                     try {
                         List<ContactItem> working = new ArrayList<>(loaded);
-                        int dupCleaned = repo.cleanAllDuplicates(working, null);
-                        ContactRepository.SyncResult sr = repo.autoFourPhoneSync(working);
+                        int dupCleaned = repo.cleanAllDuplicates(working, (d, t) ->
+                                runOnUiThread(() -> tvStatus.setText("🧹 डबल साफ: " + d + " / " + t)));
+                        ContactRepository.SyncResult sr = repo.autoFourPhoneSync(working, msg ->
+                                runOnUiThread(() -> tvStatus.setText(msg)));
                         if ((dupCleaned > 0 || sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
                             List<ContactItem> refreshed = repo.loadAllContacts();
                             String refStats = String.format(
