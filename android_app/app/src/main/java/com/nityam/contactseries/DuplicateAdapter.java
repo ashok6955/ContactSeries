@@ -15,6 +15,7 @@ import java.util.List;
 public class DuplicateAdapter extends RecyclerView.Adapter<DuplicateAdapter.VH> {
     public interface Listener {
         void onCleanGroup(ContactRepository.DuplicateGroup group);
+        void onInspectGroup(ContactRepository.DuplicateGroup group);
     }
 
     private final List<ContactRepository.DuplicateGroup> list = new ArrayList<>();
@@ -42,12 +43,19 @@ public class DuplicateAdapter extends RecyclerView.Adapter<DuplicateAdapter.VH> 
         ContactRepository.DuplicateGroup g = list.get(position);
         h.tvPhoneCount.setText(g.phoneDisplay + "  —  " + g.count + " बार सेव");
         StringBuilder names = new StringBuilder("नाम: ");
-        for (int i = 0; i < g.items.size(); i++) {
+        int previewLimit = Math.min(g.items.size(), 5);
+        for (int i = 0; i < previewLimit; i++) {
             if (i > 0) names.append(" | ");
             String n = g.items.get(i).displayName;
             names.append(n == null || n.isEmpty() ? "(खाली)" : n);
         }
+        if (g.items.size() > previewLimit) {
+            names.append(" (+").append(g.items.size() - previewLimit).append(" और — देखने के लिए टैप करें)");
+        } else {
+            names.append("  (डिटेल देखने के लिए टैप करें)");
+        }
         h.tvDupNames.setText(names.toString());
+        h.itemView.setOnClickListener(v -> listener.onInspectGroup(g));
         h.btnCleanOne.setOnClickListener(v -> listener.onCleanGroup(g));
     }
 

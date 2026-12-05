@@ -491,20 +491,41 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             refreshCategoryList.run();
         };
 
-        dupAdapterHolder[0] = new DuplicateAdapter(group -> executor.execute(() -> {
-            try {
-                int removed = repo.cleanSingleDuplicateGroup(group, allContacts);
-                runOnUiThread(() -> {
-                    Toast.makeText(this, "🧹 " + removed + " डबल कॉपी बैकअप के साथ साफ!", Toast.LENGTH_SHORT).show();
-                    applyFilter();
-                    updateHeaderStats();
-                    refreshDuplicatesList.run();
-                    refreshHomeCounts.run();
+        dupAdapterHolder[0] = new DuplicateAdapter(new DuplicateAdapter.Listener() {
+            @Override
+            public void onCleanGroup(ContactRepository.DuplicateGroup group) {
+                executor.execute(() -> {
+                    try {
+                        int removed = repo.cleanSingleDuplicateGroup(group, allContacts);
+                        runOnUiThread(() -> {
+                            Toast.makeText(MainActivity.this, "🧹 " + removed + " डबल कॉपी बैकअप के साथ साफ!", Toast.LENGTH_SHORT).show();
+                            applyFilter();
+                            updateHeaderStats();
+                            refreshDuplicatesList.run();
+                            refreshHomeCounts.run();
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
                 });
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
             }
-        }));
+
+            @Override
+            public void onInspectGroup(ContactRepository.DuplicateGroup group) {
+                String[] lines = new String[group.items.size()];
+                for (int i = 0; i < group.items.size(); i++) {
+                    ContactItem ci = group.items.get(i);
+                    String n = (ci.displayName == null || ci.displayName.isEmpty()) ? "(नाम खाली)" : ci.displayName;
+                    lines[i] = (i + 1) + ". " + n + "  [" + ci.accountInfo + "]";
+                }
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(group.phoneDisplay + " — कुल " + group.count + " कॉपी")
+                        .setItems(lines, null)
+                        .setPositiveButton("🧹 1 रखकर बाकी साफ करें", (d, w) -> onCleanGroup(group))
+                        .setNegativeButton("बंद करें", null)
+                        .show();
+            }
+        });
         rvDups.setAdapter(dupAdapterHolder[0]);
 
         dialog.findViewById(R.id.boxDuplicates).setOnClickListener(v -> {

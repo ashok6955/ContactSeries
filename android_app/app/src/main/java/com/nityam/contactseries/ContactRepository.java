@@ -64,7 +64,11 @@ public class ContactRepository {
             "com.facebook.katana",
             "com.facebook.orca",
             "com.skype.raider",
-            "com.imo.android.imoim"
+            "com.imo.android.imoim",
+            "com.google.android.apps.tachyon",
+            "com.google.android.gms",
+            "com.google.android.apps.dynamite",
+            "com.linkedin.android"
     ));
 
     private final Context context;
@@ -152,12 +156,14 @@ public class ContactRepository {
         ContentResolver cr = context.getContentResolver();
 
         Map<Long, Long> rawToContact = new LinkedHashMap<>();
+        Map<Long, String> rawToAccount = new HashMap<>();
         try (Cursor rc = cr.query(
                 ContactsContract.RawContacts.CONTENT_URI,
                 new String[]{
                         ContactsContract.RawContacts._ID,
                         ContactsContract.RawContacts.CONTACT_ID,
-                        ContactsContract.RawContacts.ACCOUNT_TYPE
+                        ContactsContract.RawContacts.ACCOUNT_TYPE,
+                        ContactsContract.RawContacts.ACCOUNT_NAME
                 },
                 ContactsContract.RawContacts.DELETED + "=0",
                 null,
@@ -166,13 +172,25 @@ public class ContactRepository {
             if (rc != null) {
                 int idxRaw = rc.getColumnIndex(ContactsContract.RawContacts._ID);
                 int idxCid = rc.getColumnIndex(ContactsContract.RawContacts.CONTACT_ID);
-                int idxAcc = rc.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_TYPE);
+                int idxAccType = rc.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_TYPE);
+                int idxAccName = rc.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_NAME);
                 while (rc.moveToNext()) {
-                    String accType = idxAcc >= 0 ? rc.getString(idxAcc) : null;
+                    String accType = idxAccType >= 0 ? rc.getString(idxAccType) : null;
+                    String accName = idxAccName >= 0 ? rc.getString(idxAccName) : null;
                     if (accType != null && READ_ONLY_ACCOUNTS.contains(accType)) {
                         continue;
                     }
-                    rawToContact.put(rc.getLong(idxRaw), rc.getLong(idxCid));
+                    long rid = rc.getLong(idxRaw);
+                    rawToContact.put(rid, rc.getLong(idxCid));
+                    String label;
+                    if ("com.google".equals(accType)) {
+                        label = "Google: " + (accName != null ? accName : "");
+                    } else if (accType == null || accType.isEmpty()) {
+                        label = "Phone";
+                    } else {
+                        label = accType + (accName != null && !accName.isEmpty() ? " (" + accName + ")" : "");
+                    }
+                    rawToAccount.put(rid, label);
                 }
             }
         }
@@ -233,6 +251,7 @@ public class ContactRepository {
             String name = namesByRaw.getOrDefault(rid, "");
             String phone = phonesByRaw.getOrDefault(rid, "");
             ContactItem item = new ContactItem(cid, rid, name, phone, normalizePhone(phone));
+            item.accountInfo = rawToAccount.getOrDefault(rid, "Phone");
             String prev = prevNameMap.get(rid);
             if (prev == null) prev = prevNameMap.get(cid);
             if (prev != null) {

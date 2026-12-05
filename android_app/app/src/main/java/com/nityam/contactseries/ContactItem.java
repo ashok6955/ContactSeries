@@ -9,6 +9,7 @@ public class ContactItem {
     public final List<Long> rawContactIds = new ArrayList<>();
     public String displayName;
     public String previousName = "";
+    public String accountInfo = "";
     public final String phone;
     public final String phoneNorm;
     public boolean selected;
