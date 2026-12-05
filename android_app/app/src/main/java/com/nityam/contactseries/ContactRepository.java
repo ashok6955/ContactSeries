@@ -1356,6 +1356,8 @@ public class ContactRepository {
 
         // 2. Index local valid 10-digit Indian contacts by phoneNorm
         Map<String, ContactItem> localByPhone = new HashMap<>();
+        Set<String> knownTagged = new HashSet<>(prefs.getStringSet("known_tagged_phones", Collections.emptySet()));
+        boolean knownTaggedDirty = false;
         for (ContactItem c : allContacts) {
             if (!c.phoneNorm.isEmpty() && !localByPhone.containsKey(c.phoneNorm)) {
                 localByPhone.put(c.phoneNorm, c);
@@ -1367,17 +1369,35 @@ public class ContactRepository {
         for (Map.Entry<String, ContactItem> e : localByPhone.entrySet()) {
             String phoneNorm = e.getKey();
             ContactItem local = e.getValue();
-            if (isManualProtected(local)) continue;
             String localName = local.displayName == null ? "" : local.displayName.trim();
             if (localName.isEmpty()) continue;
 
+            if (isTaggedName(localName) && knownTagged.add(phoneNorm)) {
+                knownTaggedDirty = true;
+            }
+
+            // Detect manual rename done externally in Google Contacts / Dialer:
+            // If this phone previously had Khata/Fraud/Group for this number, and user changed it to a custom name
+            boolean autoDetectedManual = !isTaggedName(localName)
+                    && !isDigitsOnlyOrEmptyName(localName)
+                    && knownTagged.contains(phoneNorm);
+            if (autoDetectedManual) {
+                markPhoneManual(phoneNorm);
+            }
+
+            boolean isManual = autoDetectedManual || isManualProtected(local);
             JSONObject existing = master.optJSONObject(phoneNorm);
             boolean shouldPush = false;
             if (existing == null) {
-                shouldPush = true;
+                if (!isManualProtected(local)) {
+                    shouldPush = true;
+                }
             } else {
                 String masterName = existing.optString("name", "").trim();
-                if (!isTaggedName(masterName) && isTaggedName(localName)) {
+                boolean masterIsManual = existing.optBoolean("manual", false);
+                if (isManual && !localName.equals(masterName)) {
+                    shouldPush = true;
+                } else if (!isManual && !masterIsManual && !isTaggedName(masterName) && isTaggedName(localName)) {
                     shouldPush = true;
                 }
             }
@@ -1387,6 +1407,7 @@ public class ContactRepository {
                 obj.put("phone", local.phone);
                 obj.put("sourceDevice", getDeviceTag());
                 obj.put("updatedAt", nowMs);
+                if (isManual) obj.put("manual", true);
                 patchPayload.put(phoneNorm, obj);
                 master.put(phoneNorm, obj);
                 res.pushedToMaster++;
@@ -1445,14 +1466,22 @@ public class ContactRepository {
             String masterName = obj.optString("name", "").trim();
             String masterPhone = obj.optString("phone", phoneNorm).trim();
             String srcDevice = obj.optString("sourceDevice", "Cloud");
+            boolean masterIsManual = obj.optBoolean("manual", false);
             if (masterName.isEmpty() || normalizePhone(masterPhone).isEmpty()) continue;
 
             ContactItem local = localByPhone.get(phoneNorm);
             if (local != null) {
-                if (isManualProtected(local)) continue;
+                if (masterIsManual) {
+                    markPhoneManual(phoneNorm);
+                } else if (isManualProtected(local)) {
+                    continue;
+                }
                 String localName = local.displayName == null ? "" : local.displayName.trim();
-                if (!masterName.equals(localName) && (isTaggedName(masterName) || localName.isEmpty())) {
+                if (!masterName.equals(localName) && (masterIsManual || isTaggedName(masterName) || localName.isEmpty())) {
                     addUpdateNameOpsForContact(ops, local.rawContactIds, masterName, rawIdsWithName);
+                    if (isTaggedName(masterName) && knownTagged.add(phoneNorm)) {
+                        knownTaggedDirty = true;
+                    }
                     if (local.previousName.isEmpty() && !localName.isEmpty()) {
                         local.previousName = localName;
                     }
@@ -1538,6 +1567,9 @@ public class ContactRepository {
         }
         for (int i = batchTransferLogs.size() - 1; i >= 0; i--) {
             appendTransferLog(batchTransferLogs.get(i));
+        }
+        if (knownTaggedDirty) {
+            prefs.edit().putStringSet("known_tagged_phones", knownTagged).apply();
         }
         return res;
         }
