@@ -49,6 +49,7 @@ public class ContactRepository {
     private static final String PREFS = "contact_series_prefs";
     private static final String KEY_FIREBASE_URL = "firebase_db_url";
     private static final String HISTORY_FILE = "edit_history.json";
+    private static final String FIREBASE_LOGS_FILE = "firebase_backup_logs.json";
     private static final String PUBLIC_BACKUP_NAME = "ContactSeries_Permanent_Backup.json";
 
     private static final Pattern S_PATTERN = Pattern.compile("^S(\\d+)$");
@@ -740,6 +741,7 @@ public class ContactRepository {
         if (baseUrl.isEmpty()) throw new IllegalArgumentException("Firebase Database URL डालें");
         setFirebaseUrl(baseUrl);
         String endpoint = getFirebaseUrl() + "/contact_series_backup.json";
+        List<HistoryEntry> currentHist = loadHistory();
 
         File f = getInternalHistoryFile();
         String jsonPayload = "[]";
@@ -764,7 +766,57 @@ public class ContactRepository {
         if (code < 200 || code >= 300) {
             throw new RuntimeException("Firebase HTTP " + code);
         }
-        return loadHistory().size();
+
+        // Also push a timestamped backup log entry to Firebase + local log
+        String ts = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
+        String logMsg = ts + "  •  " + currentHist.size() + " कॉन्टैक्ट्स अपलोड हुए ✅";
+        try {
+            String logEndpoint = getFirebaseUrl() + "/backup_logs.json";
+            JSONObject logObj = new JSONObject();
+            logObj.put("time", ts);
+            logObj.put("count", currentHist.size());
+            logObj.put("status", "SUCCESS");
+            HttpURLConnection logConn = (HttpURLConnection) new URL(logEndpoint).openConnection();
+            logConn.setRequestMethod("POST");
+            logConn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            logConn.setDoOutput(true);
+            try (OutputStream os = logConn.getOutputStream()) {
+                os.write(logObj.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            logConn.getResponseCode();
+            logConn.disconnect();
+        } catch (Exception ignored) {
+        }
+        appendFirebaseLog(logMsg);
+        return currentHist.size();
+    }
+
+    public synchronized void appendFirebaseLog(String entry) {
+        List<String> logs = loadFirebaseLogs();
+        logs.add(0, entry);
+        if (logs.size() > 100) logs = logs.subList(0, 100);
+        JSONArray arr = new JSONArray(logs);
+        try (FileOutputStream fos = new FileOutputStream(new File(context.getFilesDir(), FIREBASE_LOGS_FILE))) {
+            fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+    }
+
+    public synchronized List<String> loadFirebaseLogs() {
+        List<String> list = new ArrayList<>();
+        File file = new File(context.getFilesDir(), FIREBASE_LOGS_FILE);
+        if (!file.exists()) return list;
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            JSONArray arr = new JSONArray(sb.toString());
+            for (int i = 0; i < arr.length(); i++) {
+                list.add(arr.getString(i));
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
     }
 
     public int restoreFromFirebase(String rawUrl) throws Exception {

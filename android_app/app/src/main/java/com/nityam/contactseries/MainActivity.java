@@ -413,6 +413,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         TextView tvBoxDuplicatesTitle = dialog.findViewById(R.id.tvBoxDuplicatesTitle);
         TextView tvDupSummary = dialog.findViewById(R.id.tvDupSummary);
         EditText etFirebaseUrl = dialog.findViewById(R.id.etFirebaseUrl);
+        Button btnFirebaseLogs = dialog.findViewById(R.id.btnFirebaseLogs);
         etFirebaseUrl.setText(repo.getFirebaseUrl());
 
         Button btnSelectAll = dialog.findViewById(R.id.btnHistSelectAll);
@@ -445,6 +446,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             tvBoxGroupTitle.setText("👥 Group Customer (" + gCnt + ")");
             tvBoxDeletedTitle.setText("🗑️ Deleted Duplicates (" + dCnt + ")");
             tvBoxDuplicatesTitle.setText("🔁 Duplicate Numbers (" + dups.size() + " नंबर • " + extraCopies + " एक्स्ट्रा)");
+            btnFirebaseLogs.setText("🕒 Backup Upload History देखें (" + repo.loadFirebaseLogs().size() + ")");
         };
 
         Runnable refreshDuplicatesList = () -> {
@@ -585,11 +587,27 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             executor.execute(() -> {
                 try {
                     int cnt = repo.syncToFirebase(url);
-                    runOnUiThread(() -> Toast.makeText(this, "🔥 " + cnt + " कॉन्टैक्ट्स Firebase पर सेव हो गए!", Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, "🔥 " + cnt + " कॉन्टैक्ट्स Firebase पर सेव हो गए!", Toast.LENGTH_LONG).show();
+                        refreshHomeCounts.run();
+                    });
                 } catch (Exception e) {
                     runOnUiThread(() -> Toast.makeText(this, "Firebase Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
                 }
             });
+        });
+
+        btnFirebaseLogs.setOnClickListener(v -> {
+            List<String> logs = repo.loadFirebaseLogs();
+            if (logs.isEmpty()) {
+                Toast.makeText(this, "अभी तक कोई Firebase बैकअप अपलोड नहीं हुआ है", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("🕒 Firebase Backup Upload History")
+                    .setItems(logs.toArray(new String[0]), null)
+                    .setNegativeButton("बंद करें", null)
+                    .show();
         });
 
         dialog.findViewById(R.id.btnFirebasePull).setOnClickListener(v -> {
