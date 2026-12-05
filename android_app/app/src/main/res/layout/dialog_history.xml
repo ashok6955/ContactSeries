@@ -180,6 +180,36 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <!-- Box 4B: Removed Foreign / Short Numbers -->
+            <LinearLayout
+                android:id="@+id/boxDeletedForeign"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/bg_card"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:id="@+id/tvBoxDeletedForeignTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🌍 हटाए गए विदेशी / छोटे नंबर (0)"
+                    android:textColor="#F472B6"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="हटाए गए 4/5/9-डिजिट व विदेशी नंबर देखें और चाहें तो वापस Undo करें →"
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
             <!-- Box 5: Duplicate Numbers Inspector -->
             <LinearLayout
                 android:id="@+id/boxDuplicates"

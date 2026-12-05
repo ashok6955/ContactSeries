@@ -45,6 +45,7 @@ public class ContactRepository {
     public static final String CAT_FRAUD = "FRAUD";
     public static final String CAT_GROUP = "GROUP";
     public static final String CAT_DELETED_DUP = "DELETED_DUP";
+    public static final String CAT_DELETED_FOREIGN = "DELETED_FOREIGN";
     public static final String CAT_SYNCED_NEW = "SYNCED_NEW";
 
     private static final String PREFS = "contact_series_prefs";
@@ -340,7 +341,7 @@ public class ContactRepository {
 
         Map<Long, String> prevNameMap = new HashMap<>();
         for (HistoryEntry h : loadHistory()) {
-            if (CAT_DELETED_DUP.equals(h.category)) continue;
+            if (CAT_DELETED_DUP.equals(h.category) || CAT_DELETED_FOREIGN.equals(h.category)) continue;
             long key = h.rawContactId > 0 ? h.rawContactId : h.contactId;
             if (!prevNameMap.containsKey(key) && h.oldName != null && !h.oldName.isEmpty()) {
                 prevNameMap.put(key, h.oldName);
@@ -652,6 +653,7 @@ public class ContactRepository {
         ContentResolver cr = context.getContentResolver();
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
         List<HistoryEntry> newHistory = new ArrayList<>(Math.min(duplicates.size(), 500));
+        List<HistoryEntry> newForeignHistory = new ArrayList<>();
         int done = 0;
 
         // Batch delete using WHERE _id IN (...) in chunks of 50 so UI updates every few seconds
@@ -668,7 +670,20 @@ public class ContactRepository {
                 if (inClause.length() > 0) inClause.append(',');
                 inClause.append(dup.primaryRawId);
 
-                if (newHistory.size() < 500) {
+                boolean isForeignOrShort = dup.phoneNorm.isEmpty();
+                if (isForeignOrShort) {
+                    if (newForeignHistory.size() < 1000) {
+                        HistoryEntry fh = new HistoryEntry();
+                        fh.rawContactId = dup.primaryRawId;
+                        fh.contactId = dup.contactId;
+                        fh.oldName = dup.displayName.isEmpty() ? "(नाम खाली)" : dup.displayName;
+                        fh.newName = "हटाया गया (विदेशी/छोटा नंबर)";
+                        fh.phone = dup.phone;
+                        fh.time = nowStr;
+                        fh.category = CAT_DELETED_FOREIGN;
+                        newForeignHistory.add(fh);
+                    }
+                } else if (newHistory.size() < 500) {
                     HistoryEntry dh = new HistoryEntry();
                     dh.rawContactId = dup.primaryRawId;
                     dh.contactId = dup.contactId;
@@ -713,6 +728,7 @@ public class ContactRepository {
 
         allContacts.removeAll(duplicates);
         appendHistory(newHistory);
+        appendHistory(newForeignHistory);
         return done;
     }
 
@@ -801,7 +817,7 @@ public class ContactRepository {
                     undoneRawIds.add(he.rawContactId);
                     done++;
                 }
-            } else if (CAT_DELETED_DUP.equals(he.category)) {
+            } else if (CAT_DELETED_DUP.equals(he.category) || CAT_DELETED_FOREIGN.equals(he.category)) {
                 int rawOpIdx = ops.size();
                 ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
                         .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
@@ -1383,7 +1399,7 @@ public class ContactRepository {
                 JSONObject patch = new JSONObject();
                 long nowMs = System.currentTimeMillis();
                 for (HistoryEntry he : entries) {
-                    if (CAT_DELETED_DUP.equals(he.category)) continue;
+                    if (CAT_DELETED_DUP.equals(he.category) || CAT_DELETED_FOREIGN.equals(he.category)) continue;
                     String pNorm = normalizePhone(he.phone);
                     if (pNorm.isEmpty() || he.newName == null || he.newName.trim().isEmpty()) continue;
                     JSONObject obj = new JSONObject();
