@@ -56,8 +56,8 @@ public class ContactRepository {
     private static final String PUBLIC_BACKUP_NAME = "ContactSeries_Permanent_Backup.json";
 
     private static final Pattern S_PATTERN = Pattern.compile("^(?:Khata|खाता) (\\d+)$");
-    private static final Pattern FRAUD_PATTERN = Pattern.compile("^फ्रॉड कस्टमर (\\d+)$");
-    private static final Pattern GROUP_PATTERN = Pattern.compile("^ग्रुप सीटीएम (\\d+)$");
+    private static final Pattern FRAUD_PATTERN = Pattern.compile("^(?:Fraud CTM|फ्रॉड कस्टमर) (\\d+)$");
+    private static final Pattern GROUP_PATTERN = Pattern.compile("^(?:Group CTM|ग्रुप सीटीएम) (\\d+)$");
 
     private static final Set<String> READ_ONLY_ACCOUNTS = new HashSet<>(Arrays.asList(
             "com.whatsapp",
@@ -154,8 +154,8 @@ public class ContactRepository {
 
     public String peekNextCode(List<ContactItem> contacts, String category) {
         int next = nextAvailableNumber(getUsedNumbers(contacts, category));
-        if (CAT_FRAUD.equals(category)) return "फ्रॉड कस्टमर " + next;
-        if (CAT_GROUP.equals(category)) return "ग्रुप सीटीएम " + next;
+        if (CAT_FRAUD.equals(category)) return "Fraud CTM " + next;
+        if (CAT_GROUP.equals(category)) return "Group CTM " + next;
         return "Khata " + next;
     }
 
@@ -382,8 +382,8 @@ public class ContactRepository {
             usedNums.add(nextNum);
 
             String newName = CAT_FRAUD.equals(category)
-                    ? ("फ्रॉड कस्टमर " + nextNum)
-                    : (CAT_GROUP.equals(category) ? ("ग्रुप सीटीएम " + nextNum) : ("Khata " + nextNum));
+                    ? ("Fraud CTM " + nextNum)
+                    : (CAT_GROUP.equals(category) ? ("Group CTM " + nextNum) : ("Khata " + nextNum));
 
             addUpdateNameOpsForContact(ops, item.rawContactIds, newName, rawIdsWithName);
 
@@ -595,7 +595,7 @@ public class ContactRepository {
         }
 
         int nextNum = nextAvailableNumber(getUsedNumbers(allContacts, category));
-        String assignedName = CAT_FRAUD.equals(category) ? ("फ्रॉड कस्टमर " + nextNum) : ("ग्रुप सीटीएम " + nextNum);
+        String assignedName = CAT_FRAUD.equals(category) ? ("Fraud CTM " + nextNum) : ("Group CTM " + nextNum);
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
 
         ContentResolver cr = context.getContentResolver();

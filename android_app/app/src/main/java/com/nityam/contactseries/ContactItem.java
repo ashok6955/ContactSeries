@@ -31,11 +31,11 @@ public class ContactItem {
     }
 
     public boolean isFraud() {
-        return displayName.trim().matches("^फ्रॉड कस्टमर \\d+$");
+        return displayName.trim().matches("^(?:Fraud CTM|फ्रॉड कस्टमर) \\d+$");
     }
 
     public boolean isGroup() {
-        return displayName.trim().matches("^ग्रुप सीटीएम \\d+$");
+        return displayName.trim().matches("^(?:Group CTM|ग्रुप सीटीएम) \\d+$");
     }
 
     public boolean isTagged() {
