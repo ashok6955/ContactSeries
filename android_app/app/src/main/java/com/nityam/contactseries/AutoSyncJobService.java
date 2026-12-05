@@ -48,9 +48,9 @@ public class AutoSyncJobService extends JobService {
             try {
                 ContactRepository repo = new ContactRepository(getApplicationContext());
                 List<ContactItem> contacts = repo.loadAllContacts();
-                repo.cleanAllDuplicates(contacts, null);
                 repo.autoFourPhoneSync(contacts, null);
                 repo.syncPendingBackupsIfNeeded(contacts);
+                repo.cleanAllDuplicates(contacts, null);
             } catch (Exception ignored) {
             } finally {
                 jobFinished(params, false);

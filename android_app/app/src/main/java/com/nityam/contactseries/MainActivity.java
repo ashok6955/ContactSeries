@@ -400,6 +400,28 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                     });
                     try {
                         List<ContactItem> working = new ArrayList<>(loaded);
+                        ContactRepository.SyncResult sr = repo.autoFourPhoneSync(working, msg ->
+                                runOnUiThread(() -> tvStatus.setText(msg)));
+                        if ((sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
+                            List<ContactItem> midRefreshed = repo.loadAllContacts();
+                            working = new ArrayList<>(midRefreshed);
+                            String midStats = String.format(
+                                    "कुल: %d | %s | %s | %s",
+                                    midRefreshed.size(),
+                                    repo.peekNextCode(midRefreshed, ContactRepository.CAT_SERIES),
+                                    repo.peekNextCode(midRefreshed, ContactRepository.CAT_FRAUD),
+                                    repo.peekNextCode(midRefreshed, ContactRepository.CAT_GROUP)
+                            );
+                            int midHist = repo.loadHistory().size();
+                            runOnUiThread(() -> {
+                                if (isUpdatingBatch) return;
+                                allContacts.clear();
+                                allContacts.addAll(midRefreshed);
+                                btnHistory.setText("⚙️ Settings (" + midHist + ")");
+                                tvStats.setText(midStats);
+                                applyFilter();
+                            });
+                        }
                         final long dupStartMs = System.currentTimeMillis();
                         int dupCleaned = repo.cleanAllDuplicates(working, (d, t) -> {
                             long elapsedSec = Math.max(1L, (System.currentTimeMillis() - dupStartMs) / 1000L);
@@ -411,8 +433,6 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                             final String msg = "🧹 डबल साफ: " + d + " / " + t + etaText;
                             runOnUiThread(() -> tvStatus.setText(msg));
                         });
-                        ContactRepository.SyncResult sr = repo.autoFourPhoneSync(working, msg ->
-                                runOnUiThread(() -> tvStatus.setText(msg)));
                         if ((dupCleaned > 0 || sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
                             List<ContactItem> refreshed = repo.loadAllContacts();
                             String refStats = String.format(
