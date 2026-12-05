@@ -4,6 +4,7 @@ import android.content.ContentProviderOperation;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -21,10 +22,13 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -40,7 +44,10 @@ public class ContactRepository {
     public static final String CAT_SERIES = "SERIES";
     public static final String CAT_FRAUD = "FRAUD";
     public static final String CAT_GROUP = "GROUP";
+    public static final String CAT_DELETED_DUP = "DELETED_DUP";
 
+    private static final String PREFS = "contact_series_prefs";
+    private static final String KEY_FIREBASE_URL = "firebase_db_url";
     private static final String HISTORY_FILE = "edit_history.json";
     private static final String PUBLIC_BACKUP_NAME = "ContactSeries_Permanent_Backup.json";
 
@@ -61,6 +68,7 @@ public class ContactRepository {
     ));
 
     private final Context context;
+    private final SharedPreferences prefs;
 
     public interface ProgressListener {
         void onProgress(int done, int total);
@@ -73,12 +81,25 @@ public class ContactRepository {
         public String newName;
         public String phone;
         public String time;
-        public String category; // SERIES, FRAUD, GROUP
+        public String category; // SERIES, FRAUD, GROUP, DELETED_DUP
         public boolean selected;
     }
 
     public ContactRepository(Context context) {
         this.context = context.getApplicationContext();
+        this.prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    public String getFirebaseUrl() {
+        return prefs.getString(KEY_FIREBASE_URL, "");
+    }
+
+    public void setFirebaseUrl(String url) {
+        String clean = url == null ? "" : url.trim();
+        while (clean.endsWith("/")) {
+            clean = clean.substring(0, clean.length() - 1);
+        }
+        prefs.edit().putString(KEY_FIREBASE_URL, clean).apply();
     }
 
     public static int nextAvailableNumber(Set<Integer> usedNumbers) {
@@ -191,6 +212,7 @@ public class ContactRepository {
 
         Map<Long, String> prevNameMap = new HashMap<>();
         for (HistoryEntry h : loadHistory()) {
+            if (CAT_DELETED_DUP.equals(h.category)) continue;
             long key = h.rawContactId > 0 ? h.rawContactId : h.contactId;
             if (!prevNameMap.containsKey(key) && h.oldName != null && !h.oldName.isEmpty()) {
                 prevNameMap.put(key, h.oldName);
@@ -261,14 +283,26 @@ public class ContactRepository {
         }
     }
 
+    /**
+     * Edit selected contacts in-place AND safely delete any duplicate RawContacts
+     * sharing the same phone number (after backing them up to DELETED_DUP history!).
+     */
     public int applyCategoryToContacts(List<ContactItem> allContacts, List<ContactItem> targets, String category, ProgressListener listener) throws Exception {
         ContentResolver cr = context.getContentResolver();
 
         List<ContactItem> eligible = new ArrayList<>();
+        Set<String> seenPhonesInBatch = new HashSet<>();
         for (ContactItem item : targets) {
             if (CAT_SERIES.equals(category) && item.isSeries()) { item.selected = false; continue; }
             if (CAT_FRAUD.equals(category) && item.isFraud()) { item.selected = false; continue; }
             if (CAT_GROUP.equals(category) && item.isGroup()) { item.selected = false; continue; }
+            if (!item.phoneNorm.isEmpty()) {
+                if (seenPhonesInBatch.contains(item.phoneNorm)) {
+                    item.selected = false;
+                    continue; // Will be cleaned as duplicate of the kept one
+                }
+                seenPhonesInBatch.add(item.phoneNorm);
+            }
             if (!item.rawContactIds.isEmpty()) {
                 eligible.add(item);
             }
@@ -277,11 +311,20 @@ public class ContactRepository {
         int total = eligible.size();
         if (total == 0) return 0;
 
+        // Index allContacts by phoneNorm to find duplicates cleanly
+        Map<String, List<ContactItem>> byPhone = new HashMap<>();
+        for (ContactItem c : allContacts) {
+            if (!c.phoneNorm.isEmpty()) {
+                byPhone.computeIfAbsent(c.phoneNorm, k -> new ArrayList<>()).add(c);
+            }
+        }
+
         Set<Integer> usedNums = getUsedNumbers(allContacts, category);
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
 
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
         List<HistoryEntry> newHistory = new ArrayList<>();
+        Set<ContactItem> deletedItems = new HashSet<>();
         int done = 0;
 
         for (int i = 0; i < total; i++) {
@@ -312,6 +355,32 @@ public class ContactRepository {
             he.category = category;
             newHistory.add(he);
 
+            // Back up and delete any duplicate RawContacts with the exact same phone number
+            if (!item.phoneNorm.isEmpty()) {
+                List<ContactItem> samePhoneList = byPhone.get(item.phoneNorm);
+                if (samePhoneList != null) {
+                    for (ContactItem dup : samePhoneList) {
+                        if (dup.primaryRawId != item.primaryRawId && !deletedItems.contains(dup)) {
+                            ops.add(ContentProviderOperation.newDelete(ContactsContract.RawContacts.CONTENT_URI)
+                                    .withSelection(ContactsContract.RawContacts._ID + "=?",
+                                            new String[]{String.valueOf(dup.primaryRawId)})
+                                    .build());
+
+                            HistoryEntry dh = new HistoryEntry();
+                            dh.rawContactId = dup.primaryRawId;
+                            dh.contactId = dup.contactId;
+                            dh.oldName = dup.displayName.isEmpty() ? "(नाम खाली)" : dup.displayName;
+                            dh.newName = "Dup of " + newName;
+                            dh.phone = dup.phone;
+                            dh.time = nowStr;
+                            dh.category = CAT_DELETED_DUP;
+                            newHistory.add(dh);
+                            deletedItems.add(dup);
+                        }
+                    }
+                }
+            }
+
             if (ops.size() >= 40 || i == total - 1) {
                 cr.applyBatch(ContactsContract.AUTHORITY, ops);
                 ops.clear();
@@ -322,6 +391,69 @@ public class ContactRepository {
             }
         }
 
+        if (!deletedItems.isEmpty()) {
+            allContacts.removeAll(deletedItems);
+        }
+        appendHistory(newHistory);
+        return done;
+    }
+
+    /** Clean all duplicate phone numbers across the entire contact list safely with backup. */
+    public int cleanAllDuplicates(List<ContactItem> allContacts, ProgressListener listener) throws Exception {
+        Map<String, ContactItem> keeperByPhone = new HashMap<>();
+        List<ContactItem> duplicates = new ArrayList<>();
+
+        for (ContactItem c : allContacts) {
+            if (c.phoneNorm.isEmpty()) continue;
+            ContactItem existing = keeperByPhone.get(c.phoneNorm);
+            if (existing == null) {
+                keeperByPhone.put(c.phoneNorm, c);
+            } else {
+                // Prefer keeping already-tagged contact
+                if (!existing.isTagged() && c.isTagged()) {
+                    duplicates.add(existing);
+                    keeperByPhone.put(c.phoneNorm, c);
+                } else {
+                    duplicates.add(c);
+                }
+            }
+        }
+
+        if (duplicates.isEmpty()) return 0;
+
+        ContentResolver cr = context.getContentResolver();
+        String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        List<HistoryEntry> newHistory = new ArrayList<>();
+        int done = 0;
+
+        for (int i = 0; i < duplicates.size(); i++) {
+            ContactItem dup = duplicates.get(i);
+            ContactItem keeper = keeperByPhone.get(dup.phoneNorm);
+            ops.add(ContentProviderOperation.newDelete(ContactsContract.RawContacts.CONTENT_URI)
+                    .withSelection(ContactsContract.RawContacts._ID + "=?",
+                            new String[]{String.valueOf(dup.primaryRawId)})
+                    .build());
+
+            HistoryEntry dh = new HistoryEntry();
+            dh.rawContactId = dup.primaryRawId;
+            dh.contactId = dup.contactId;
+            dh.oldName = dup.displayName.isEmpty() ? "(नाम खाली)" : dup.displayName;
+            dh.newName = "Dup of " + (keeper != null ? keeper.displayName : "");
+            dh.phone = dup.phone;
+            dh.time = nowStr;
+            dh.category = CAT_DELETED_DUP;
+            newHistory.add(dh);
+
+            if (ops.size() >= 40 || i == duplicates.size() - 1) {
+                cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                ops.clear();
+                done = i + 1;
+                if (listener != null) listener.onProgress(done, duplicates.size());
+            }
+        }
+
+        allContacts.removeAll(duplicates);
         appendHistory(newHistory);
         return done;
     }
@@ -332,17 +464,19 @@ public class ContactRepository {
             throw new IllegalArgumentException("सही फ़ोन नंबर डालें");
         }
 
-        ContactItem match = null;
+        List<ContactItem> matches = new ArrayList<>();
         for (ContactItem item : allContacts) {
             if (norm.equals(item.phoneNorm)) {
-                match = item;
-                break;
+                matches.add(item);
             }
         }
 
-        if (match != null) {
-            if (CAT_FRAUD.equals(category) && match.isFraud()) return match.displayName + " (पहले से Fraud में है)";
-            if (CAT_GROUP.equals(category) && match.isGroup()) return match.displayName + " (पहले से Group में है)";
+        if (!matches.isEmpty()) {
+            ContactItem primary = matches.get(0);
+            if (CAT_FRAUD.equals(category) && primary.isFraud()) return primary.displayName + " (पहले से Fraud में है)";
+            if (CAT_GROUP.equals(category) && primary.isGroup()) return primary.displayName + " (पहले से Group में है)";
+            applyCategoryToContacts(allContacts, Collections.singletonList(primary), category, null);
+            return primary.displayName + " (अपडेट हुआ)";
         }
 
         int nextNum = nextAvailableNumber(getUsedNumbers(allContacts, category));
@@ -350,61 +484,38 @@ public class ContactRepository {
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
 
         ContentResolver cr = context.getContentResolver();
-        if (match != null) {
-            String oldName = match.displayName;
-            ArrayList<ContentProviderOperation> ops = new ArrayList<>();
-            addUpdateNameOpsForContact(ops, match.rawContactIds, assignedName);
-            cr.applyBatch(ContactsContract.AUTHORITY, ops);
-            if (match.previousName.isEmpty() && !oldName.isEmpty()) {
-                match.previousName = oldName;
-            }
-            match.displayName = assignedName;
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                .build());
+        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(ContactsContract.Data.MIMETYPE,
+                        ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, assignedName)
+                .build());
+        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(ContactsContract.Data.MIMETYPE,
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, rawPhone.trim())
+                .withValue(ContactsContract.CommonDataKinds.Phone.TYPE,
+                        ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                .build());
+        cr.applyBatch(ContactsContract.AUTHORITY, ops);
 
-            HistoryEntry he = new HistoryEntry();
-            he.rawContactId = match.primaryRawId;
-            he.contactId = match.contactId;
-            he.oldName = oldName;
-            he.newName = assignedName;
-            he.phone = match.phone;
-            he.time = nowStr;
-            he.category = category;
-            appendHistory(java.util.Collections.singletonList(he));
+        HistoryEntry he = new HistoryEntry();
+        he.rawContactId = -1;
+        he.contactId = -1;
+        he.oldName = "(नया नंबर)";
+        he.newName = assignedName;
+        he.phone = rawPhone.trim();
+        he.time = nowStr;
+        he.category = category;
+        appendHistory(java.util.Collections.singletonList(he));
 
-            return assignedName + " (मौजूदा कॉन्टैक्ट अपडेट हुआ)";
-        } else {
-            ArrayList<ContentProviderOperation> ops = new ArrayList<>();
-            ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
-                    .build());
-            ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
-                    .withValue(ContactsContract.Data.MIMETYPE,
-                            ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
-                    .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, assignedName)
-                    .build());
-            ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
-                    .withValue(ContactsContract.Data.MIMETYPE,
-                            ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
-                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, rawPhone.trim())
-                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE,
-                            ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
-                    .build());
-            cr.applyBatch(ContactsContract.AUTHORITY, ops);
-
-            HistoryEntry he = new HistoryEntry();
-            he.rawContactId = -1;
-            he.contactId = -1;
-            he.oldName = "(नया नंबर)";
-            he.newName = assignedName;
-            he.phone = rawPhone.trim();
-            he.time = nowStr;
-            he.category = category;
-            appendHistory(java.util.Collections.singletonList(he));
-
-            return assignedName + " (नया कॉन्टैक्ट सेव हुआ)";
-        }
+        return assignedName + " (नया कॉन्टैक्ट सेव हुआ)";
     }
 
     public int undoHistoryEntries(List<HistoryEntry> toUndo, List<ContactItem> allContacts, ProgressListener listener) throws Exception {
@@ -415,34 +526,59 @@ public class ContactRepository {
             byContactId.put(c.contactId, c);
         }
 
-        List<HistoryEntry> valid = new ArrayList<>();
-        for (HistoryEntry he : toUndo) {
-            ContactItem target = he.rawContactId > 0 ? byRawId.get(he.rawContactId) : byContactId.get(he.contactId);
-            if (target != null && !target.rawContactIds.isEmpty() && he.oldName != null && !he.oldName.equals("(नया नंबर)")) {
-                valid.add(he);
-            }
-        }
-        if (valid.isEmpty()) return 0;
-
         ContentResolver cr = context.getContentResolver();
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
         Set<Long> undoneRawIds = new HashSet<>();
         int done = 0;
 
-        for (int i = 0; i < valid.size(); i++) {
-            HistoryEntry he = valid.get(i);
+        for (int i = 0; i < toUndo.size(); i++) {
+            HistoryEntry he = toUndo.get(i);
+            if (CAT_DELETED_DUP.equals(he.category)) {
+                // Re-create the deleted duplicate contact back on the phone
+                ArrayList<ContentProviderOperation> insertOps = new ArrayList<>();
+                insertOps.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                        .build());
+                insertOps.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                        .withValue(ContactsContract.Data.MIMETYPE,
+                                ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME,
+                                "(नाम खाली)".equals(he.oldName) ? "" : he.oldName)
+                        .build());
+                if (he.phone != null && !he.phone.isEmpty()) {
+                    insertOps.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                            .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                            .withValue(ContactsContract.Data.MIMETYPE,
+                                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                            .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, he.phone)
+                            .withValue(ContactsContract.CommonDataKinds.Phone.TYPE,
+                                    ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                            .build());
+                }
+                cr.applyBatch(ContactsContract.AUTHORITY, insertOps);
+                undoneRawIds.add(he.rawContactId);
+                done++;
+                if (listener != null) listener.onProgress(done, toUndo.size());
+                continue;
+            }
+
             ContactItem target = he.rawContactId > 0 ? byRawId.get(he.rawContactId) : byContactId.get(he.contactId);
-            if (target != null) {
+            if (target != null && !target.rawContactIds.isEmpty() && he.oldName != null && !he.oldName.equals("(नया नंबर)")) {
                 addUpdateNameOpsForContact(ops, target.rawContactIds, he.oldName);
                 target.displayName = he.oldName;
                 target.previousName = "";
                 undoneRawIds.add(target.primaryRawId);
+                done++;
             }
-            if (ops.size() >= 40 || i == valid.size() - 1) {
-                cr.applyBatch(ContactsContract.AUTHORITY, ops);
-                ops.clear();
-                done = i + 1;
-                if (listener != null) listener.onProgress(done, valid.size());
+
+            if (ops.size() >= 40 || i == toUndo.size() - 1) {
+                if (!ops.isEmpty()) {
+                    cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                    ops.clear();
+                }
+                if (listener != null) listener.onProgress(done, toUndo.size());
             }
         }
 
@@ -476,6 +612,7 @@ public class ContactRepository {
 
     private List<HistoryEntry> parseHistoryJson(String json) throws Exception {
         List<HistoryEntry> list = new ArrayList<>();
+        if (json == null || json.trim().isEmpty() || "null".equals(json.trim())) return list;
         JSONArray arr = new JSONArray(json);
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.getJSONObject(i);
@@ -500,6 +637,63 @@ public class ContactRepository {
             String line;
             while ((line = br.readLine()) != null) sb.append(line);
         }
+        List<HistoryEntry> imported = parseHistoryJson(sb.toString());
+        saveHistoryList(imported);
+        return imported.size();
+    }
+
+    public int syncToFirebase(String rawUrl) throws Exception {
+        String baseUrl = (rawUrl == null || rawUrl.trim().isEmpty()) ? getFirebaseUrl() : rawUrl.trim();
+        if (baseUrl.isEmpty()) throw new IllegalArgumentException("Firebase Database URL डालें");
+        setFirebaseUrl(baseUrl);
+        String endpoint = getFirebaseUrl() + "/contact_series_backup.json";
+
+        File f = getInternalHistoryFile();
+        String jsonPayload = "[]";
+        if (f.exists()) {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                if (sb.length() > 0) jsonPayload = sb.toString();
+            }
+        }
+
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("PUT");
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        conn.setDoOutput(true);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(jsonPayload.getBytes(StandardCharsets.UTF_8));
+        }
+        int code = conn.getResponseCode();
+        conn.disconnect();
+        if (code < 200 || code >= 300) {
+            throw new RuntimeException("Firebase HTTP " + code);
+        }
+        return loadHistory().size();
+    }
+
+    public int restoreFromFirebase(String rawUrl) throws Exception {
+        String baseUrl = (rawUrl == null || rawUrl.trim().isEmpty()) ? getFirebaseUrl() : rawUrl.trim();
+        if (baseUrl.isEmpty()) throw new IllegalArgumentException("Firebase Database URL डालें");
+        setFirebaseUrl(baseUrl);
+        String endpoint = getFirebaseUrl() + "/contact_series_backup.json";
+
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("GET");
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            conn.disconnect();
+            throw new RuntimeException("Firebase HTTP " + code);
+        }
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+        }
+        conn.disconnect();
+
         List<HistoryEntry> imported = parseHistoryJson(sb.toString());
         saveHistoryList(imported);
         return imported.size();
@@ -535,21 +729,26 @@ public class ContactRepository {
         String payload = arr.toString();
         byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
 
-        // 1. Save in app private storage
         try (FileOutputStream fos = new FileOutputStream(getInternalHistoryFile())) {
             fos.write(bytes);
         } catch (Exception ignored) {
         }
 
-        // 2. Mirror permanently to Downloads/ContactSeries_Backup/ so uninstall never loses it
         savePermanentDownloadsCopy(bytes);
+
+        // Background auto-sync to Firebase if configured
+        final String fbUrl = getFirebaseUrl();
+        if (!fbUrl.isEmpty()) {
+            new Thread(() -> {
+                try { syncToFirebase(fbUrl); } catch (Exception ignored) {}
+            }).start();
+        }
     }
 
     private void savePermanentDownloadsCopy(byte[] bytes) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentResolver cr = context.getContentResolver();
-                // Remove old copy with same name to keep one clean latest backup
                 cr.delete(
                         MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                         MediaStore.Downloads.DISPLAY_NAME + "=?",

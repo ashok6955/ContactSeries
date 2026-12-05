@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -51,8 +52,10 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
     private TextView tvStats, tvStatus;
     private EditText etSearch, etFraudPhone;
-    private Button btnEditSelected, btnFraudSelected, btnGroupSelected, btnHistory;
+    private Button btnModeNormal, btnModeFraud, btnModeGroup, btnPasteSave, btnEditSelected, btnHistory;
     private ProgressBar progressBar;
+
+    private String activeMode = ContactRepository.CAT_SERIES;
     private String pendingLookupPhone = "";
     private long pendingLookupContactId = -1;
     private Dialog activeSettingsDialog = null;
@@ -68,9 +71,11 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         tvStatus = findViewById(R.id.tvStatus);
         etSearch = findViewById(R.id.etSearch);
         etFraudPhone = findViewById(R.id.etFraudPhone);
+        btnModeNormal = findViewById(R.id.btnModeNormal);
+        btnModeFraud = findViewById(R.id.btnModeFraud);
+        btnModeGroup = findViewById(R.id.btnModeGroup);
+        btnPasteSave = findViewById(R.id.btnPasteSave);
         btnEditSelected = findViewById(R.id.btnEditSelected);
-        btnFraudSelected = findViewById(R.id.btnFraudSelected);
-        btnGroupSelected = findViewById(R.id.btnGroupSelected);
         btnHistory = findViewById(R.id.btnHistory);
         progressBar = findViewById(R.id.progressBar);
 
@@ -79,18 +84,18 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         adapter = new ContactsAdapter(this);
         rv.setAdapter(adapter);
 
+        btnModeNormal.setOnClickListener(v -> setMode(ContactRepository.CAT_SERIES));
+        btnModeFraud.setOnClickListener(v -> setMode(ContactRepository.CAT_FRAUD));
+        btnModeGroup.setOnClickListener(v -> setMode(ContactRepository.CAT_GROUP));
+
         findViewById(R.id.btnSel1).setOnClickListener(v -> selectFirstNUnedited(1));
         findViewById(R.id.btnSel5).setOnClickListener(v -> selectFirstNUnedited(5));
         findViewById(R.id.btnSelAll).setOnClickListener(v -> selectFirstNUnedited(Integer.MAX_VALUE));
         findViewById(R.id.btnClearSel).setOnClickListener(v -> clearSelection());
 
-        btnEditSelected.setOnClickListener(v -> runBatchEdit(ContactRepository.CAT_SERIES));
-        btnFraudSelected.setOnClickListener(v -> runBatchEdit(ContactRepository.CAT_FRAUD));
-        btnGroupSelected.setOnClickListener(v -> runBatchEdit(ContactRepository.CAT_GROUP));
+        btnEditSelected.setOnClickListener(v -> runBatchEdit(activeMode));
+        btnPasteSave.setOnClickListener(v -> markPastedNumber(activeMode));
         btnHistory.setOnClickListener(v -> showHistoryDialog());
-
-        findViewById(R.id.btnMarkFraudPaste).setOnClickListener(v -> markPastedNumber(ContactRepository.CAT_FRAUD));
-        findViewById(R.id.btnMarkGroupPaste).setOnClickListener(v -> markPastedNumber(ContactRepository.CAT_GROUP));
 
         etSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -98,8 +103,42 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             @Override public void afterTextChanged(Editable s) {}
         });
 
+        setMode(ContactRepository.CAT_SERIES);
         extractIncomingTarget(getIntent());
         checkPermissionsAndLoad();
+    }
+
+    private void setMode(String mode) {
+        activeMode = mode;
+        boolean isN = ContactRepository.CAT_SERIES.equals(mode);
+        boolean isF = ContactRepository.CAT_FRAUD.equals(mode);
+        boolean isG = ContactRepository.CAT_GROUP.equals(mode);
+
+        btnModeNormal.setBackgroundTintList(ColorStateList.valueOf(isN ? 0xFF16A34A : 0xFF334155));
+        btnModeNormal.setTextColor(isN ? 0xFFFFFFFF : 0xFF4ADE80);
+
+        btnModeFraud.setBackgroundTintList(ColorStateList.valueOf(isF ? 0xFFDC2626 : 0xFF334155));
+        btnModeFraud.setTextColor(isF ? 0xFFFFFFFF : 0xFFF87171);
+
+        btnModeGroup.setBackgroundTintList(ColorStateList.valueOf(isG ? 0xFF0284C7 : 0xFF334155));
+        btnModeGroup.setTextColor(isG ? 0xFFFFFFFF : 0xFF38BDF8);
+
+        if (isF) {
+            btnPasteSave.setText("🚫 Save Fraud");
+            btnPasteSave.setBackgroundTintList(ColorStateList.valueOf(0xFFDC2626));
+            btnEditSelected.setBackgroundTintList(ColorStateList.valueOf(0xFFDC2626));
+        } else if (isG) {
+            btnPasteSave.setText("👥 Save Group");
+            btnPasteSave.setBackgroundTintList(ColorStateList.valueOf(0xFF0284C7));
+            btnEditSelected.setBackgroundTintList(ColorStateList.valueOf(0xFF0284C7));
+        } else {
+            btnPasteSave.setText("✅ Save Normal");
+            btnPasteSave.setBackgroundTintList(ColorStateList.valueOf(0xFF16A34A));
+            btnEditSelected.setBackgroundTintList(ColorStateList.valueOf(0xFF16A34A));
+        }
+
+        adapter.setActiveMode(mode);
+        onSelectionChanged();
     }
 
     @Override
@@ -215,7 +254,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                             if (os != null) os.write(buf, 0, n);
                         }
                     }
-                    runOnUiThread(() -> Toast.makeText(this, "✅ बैकअप फाइल सुरक्षित सेव हो गई!", Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> Toast.makeText(this, "✅ बैकअप फाइल सेव हो गई!", Toast.LENGTH_LONG).show());
                 } catch (Exception e) {
                     runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
                 }
@@ -316,16 +355,28 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     @Override
     public void onSelectionChanged() {
         int count = getSelectedItems().size();
-        btnEditSelected.setText("✅ Edit (" + count + ")");
+        String label = ContactRepository.CAT_FRAUD.equals(activeMode)
+                ? "Fraud (" + count + ")"
+                : (ContactRepository.CAT_GROUP.equals(activeMode) ? "Group (" + count + ")" : "Normal (" + count + ")");
+        btnEditSelected.setText(label);
     }
 
     @Override
     public void onSingleEdit(ContactItem item) {
-        if (item.isSeries()) {
-            Toast.makeText(this, "यह कॉन्टैक्ट पहले से " + item.displayName + " सेव है! दोबारा नहीं बदलेगा।", Toast.LENGTH_SHORT).show();
+        boolean already = (ContactRepository.CAT_SERIES.equals(activeMode) && item.isSeries())
+                || (ContactRepository.CAT_FRAUD.equals(activeMode) && item.isFraud())
+                || (ContactRepository.CAT_GROUP.equals(activeMode) && item.isGroup());
+        if (already) {
+            Toast.makeText(this, "यह कॉन्टैक्ट पहले से " + item.displayName + " सेव है!", Toast.LENGTH_SHORT).show();
             return;
         }
-        executeUpdate(Collections.singletonList(item), ContactRepository.CAT_SERIES);
+        String nextCode = repo.peekNextCode(allContacts, activeMode);
+        new AlertDialog.Builder(this)
+                .setTitle("कन्फर्म करें")
+                .setMessage((item.displayName.isEmpty() ? item.phone : item.displayName) + " को " + nextCode + " में बदलें?\n(डबल नंबर होगा तो बैकअप रखकर साफ हो जाएगा)")
+                .setPositiveButton("हाँ, सेव करें", (d, w) -> executeUpdate(Collections.singletonList(item), activeMode))
+                .setNegativeButton("रद्द करें", null)
+                .show();
     }
 
     private void applySafeAreaPadding(View view, int baseDp) {
@@ -357,6 +408,9 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         TextView tvBoxNormalTitle = dialog.findViewById(R.id.tvBoxNormalTitle);
         TextView tvBoxFraudTitle = dialog.findViewById(R.id.tvBoxFraudTitle);
         TextView tvBoxGroupTitle = dialog.findViewById(R.id.tvBoxGroupTitle);
+        TextView tvBoxDeletedTitle = dialog.findViewById(R.id.tvBoxDeletedTitle);
+        EditText etFirebaseUrl = dialog.findViewById(R.id.etFirebaseUrl);
+        etFirebaseUrl.setText(repo.getFirebaseUrl());
 
         Button btnSelectAll = dialog.findViewById(R.id.btnHistSelectAll);
         Button btnUndoSel = dialog.findViewById(R.id.btnHistUndoSel);
@@ -369,15 +423,17 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         final HistoryAdapter[] histAdapterHolder = new HistoryAdapter[1];
 
         Runnable refreshHomeCounts = () -> {
-            int nCnt = 0, fCnt = 0, gCnt = 0;
+            int nCnt = 0, fCnt = 0, gCnt = 0, dCnt = 0;
             for (ContactRepository.HistoryEntry he : repo.loadHistory()) {
                 if (ContactRepository.CAT_FRAUD.equals(he.category)) fCnt++;
                 else if (ContactRepository.CAT_GROUP.equals(he.category)) gCnt++;
+                else if (ContactRepository.CAT_DELETED_DUP.equals(he.category)) dCnt++;
                 else nCnt++;
             }
             tvBoxNormalTitle.setText("✅ Normal Customer (" + nCnt + ")");
             tvBoxFraudTitle.setText("🚫 Fraud Customer (" + fCnt + ")");
             tvBoxGroupTitle.setText("👥 Group Customer (" + gCnt + ")");
+            tvBoxDeletedTitle.setText("🗑️ Deleted Duplicates (" + dCnt + ")");
         };
 
         Runnable refreshCategoryList = () -> {
@@ -406,6 +462,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             btnBack.setVisibility(View.VISIBLE);
             if (ContactRepository.CAT_FRAUD.equals(activeCategory[0])) tvTitle.setText("🚫 Fraud Customer");
             else if (ContactRepository.CAT_GROUP.equals(activeCategory[0])) tvTitle.setText("👥 Group Customer");
+            else if (ContactRepository.CAT_DELETED_DUP.equals(activeCategory[0])) tvTitle.setText("🗑️ Deleted Duplicates");
             else tvTitle.setText("✅ Normal Customer");
             refreshCategoryList.run();
         };
@@ -430,6 +487,56 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         dialog.findViewById(R.id.boxNormal).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_SERIES; openCategory.run(); });
         dialog.findViewById(R.id.boxFraud).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_FRAUD; openCategory.run(); });
         dialog.findViewById(R.id.boxGroup).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_GROUP; openCategory.run(); });
+        dialog.findViewById(R.id.boxDeletedDup).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_DELETED_DUP; openCategory.run(); });
+
+        dialog.findViewById(R.id.btnCleanAllDup).setOnClickListener(v ->
+                new AlertDialog.Builder(this)
+                        .setTitle("डबल नंबर साफ करें?")
+                        .setMessage("सभी डबल फ़ोन नंबर में से 1 रखा जाएगा और बाकी बैकअप ('Deleted Duplicates') में सेव होकर फोन से हट जाएंगे। आगे बढ़ें?")
+                        .setPositiveButton("हाँ, साफ करें", (d, w) -> executor.execute(() -> {
+                            try {
+                                int cleaned = repo.cleanAllDuplicates(allContacts, null);
+                                runOnUiThread(() -> {
+                                    Toast.makeText(this, "🧹 " + cleaned + " डबल नंबर बैकअप के साथ साफ हुए!", Toast.LENGTH_LONG).show();
+                                    applyFilter();
+                                    updateHeaderStats();
+                                    refreshHomeCounts.run();
+                                });
+                            } catch (Exception e) {
+                                runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                            }
+                        }))
+                        .setNegativeButton("रद्द करें", null)
+                        .show()
+        );
+
+        dialog.findViewById(R.id.btnFirebasePush).setOnClickListener(v -> {
+            String url = etFirebaseUrl.getText().toString().trim();
+            executor.execute(() -> {
+                try {
+                    int cnt = repo.syncToFirebase(url);
+                    runOnUiThread(() -> Toast.makeText(this, "🔥 " + cnt + " कॉन्टैक्ट्स Firebase पर सेव हो गए!", Toast.LENGTH_LONG).show());
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(this, "Firebase Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            });
+        });
+
+        dialog.findViewById(R.id.btnFirebasePull).setOnClickListener(v -> {
+            String url = etFirebaseUrl.getText().toString().trim();
+            executor.execute(() -> {
+                try {
+                    int cnt = repo.restoreFromFirebase(url);
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, "✅ Firebase से " + cnt + " कॉन्टैक्ट्स Restore हो गए!", Toast.LENGTH_LONG).show();
+                        updateHeaderStats();
+                        refreshHomeCounts.run();
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(this, "Firebase Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            });
+        });
 
         dialog.findViewById(R.id.btnExportBackup).setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -486,15 +593,14 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
     private void confirmAndUndo(List<ContactRepository.HistoryEntry> list, Runnable refreshList, Runnable refreshCounts) {
         new AlertDialog.Builder(this)
-                .setTitle("पुराने नाम वापस लाएं?")
-                .setMessage(list.size() + " कॉन्टैक्ट्स को वापस उनके पहले वाले नाम पर सेट करें?")
+                .setTitle("पुराने नाम / कॉन्टैक्ट वापस लाएं?")
+                .setMessage(list.size() + " कॉन्टैक्ट्स को वापस पहले जैसा करें?")
                 .setPositiveButton("हाँ, वापस लाएं", (d, w) -> executor.execute(() -> {
                     try {
                         int undone = repo.undoHistoryEntries(list, allContacts, null);
                         runOnUiThread(() -> {
-                            Toast.makeText(this, "✅ " + undone + " कॉन्टैक्ट्स पुराने नाम पर वापस आ गए!", Toast.LENGTH_SHORT).show();
-                            adapter.notifyDataSetChanged();
-                            updateHeaderStats();
+                            Toast.makeText(this, "✅ " + undone + " कॉन्टैक्ट्स वापस आ गए!", Toast.LENGTH_SHORT).show();
+                            loadContactsAsync();
                             refreshCounts.run();
                             refreshList.run();
                         });
@@ -512,17 +618,13 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             Toast.makeText(this, "पहले कम से कम 1 कॉन्टैक्ट चुनें", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (selected.size() > 5) {
-            String nextCode = repo.peekNextCode(allContacts, category);
-            new AlertDialog.Builder(this)
-                    .setTitle("कन्फर्म करें")
-                    .setMessage(selected.size() + " कॉन्टैक्ट्स को " + nextCode + " से शुरू करके अपडेट करें? (एक भी डिलीट नहीं होगा)")
-                    .setPositiveButton("हाँ, एडिट करें", (d, w) -> executeUpdate(selected, category))
-                    .setNegativeButton("रद्द करें", null)
-                    .show();
-        } else {
-            executeUpdate(selected, category);
-        }
+        String nextCode = repo.peekNextCode(allContacts, category);
+        new AlertDialog.Builder(this)
+                .setTitle("कन्फर्म करें")
+                .setMessage(selected.size() + " कॉन्टैक्ट्स को " + nextCode + " से सेव करें?\n(डबल नंबर बैकअप में सेव होकर साफ हो जाएंगे)")
+                .setPositiveButton("हाँ, सेव करें", (d, w) -> executeUpdate(selected, category))
+                .setNegativeButton("रद्द करें", null)
+                .show();
     }
 
     private void executeUpdate(List<ContactItem> targets, String category) {
@@ -542,8 +644,8 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 );
                 runOnUiThread(() -> {
                     progressBar.setVisibility(View.GONE);
-                    tvStatus.setText("✅ " + done + " कॉन्टैक्ट्स सुरक्षित एडिट हो गए (ऑटो-बैकअप सेव)!");
-                    adapter.notifyDataSetChanged();
+                    tvStatus.setText("✅ " + done + " सेव हो गए (डबल नंबर बैकअप + साफ)!");
+                    applyFilter();
                     onSelectionChanged();
                     updateHeaderStats();
                 });

@@ -22,9 +22,15 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.VH> {
 
     private final List<ContactItem> visibleList = new ArrayList<>();
     private final Listener listener;
+    private String activeMode = ContactRepository.CAT_SERIES;
 
     public ContactsAdapter(Listener listener) {
         this.listener = listener;
+    }
+
+    public void setActiveMode(String mode) {
+        this.activeMode = mode;
+        notifyDataSetChanged();
     }
 
     public void setItems(List<ContactItem> items) {
@@ -77,12 +83,23 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.VH> {
             listener.onSelectionChanged();
         });
 
-        if (item.isSeries()) {
+        boolean alreadyInMode =
+                (ContactRepository.CAT_SERIES.equals(activeMode) && item.isSeries())
+                        || (ContactRepository.CAT_FRAUD.equals(activeMode) && item.isFraud())
+                        || (ContactRepository.CAT_GROUP.equals(activeMode) && item.isGroup());
+
+        if (alreadyInMode) {
             h.btnSingleEdit.setText("Done ✓");
             h.btnSingleEdit.setBackgroundTintList(ColorStateList.valueOf(0xFF16A34A));
-        } else {
-            h.btnSingleEdit.setText("Edit");
+        } else if (ContactRepository.CAT_FRAUD.equals(activeMode)) {
+            h.btnSingleEdit.setText("Fraud");
+            h.btnSingleEdit.setBackgroundTintList(ColorStateList.valueOf(0xFFDC2626));
+        } else if (ContactRepository.CAT_GROUP.equals(activeMode)) {
+            h.btnSingleEdit.setText("Group");
             h.btnSingleEdit.setBackgroundTintList(ColorStateList.valueOf(0xFF0284C7));
+        } else {
+            h.btnSingleEdit.setText("Normal");
+            h.btnSingleEdit.setBackgroundTintList(ColorStateList.valueOf(0xFF16A34A));
         }
         h.btnSingleEdit.setOnClickListener(v -> listener.onSingleEdit(item));
     }

@@ -52,6 +52,8 @@ public class HistoryAdapter extends RecyclerView.Adapter<HistoryAdapter.VH> {
             h.tvNames.setTextColor(0xFFF87171);
         } else if (ContactRepository.CAT_GROUP.equals(he.category)) {
             h.tvNames.setTextColor(0xFF38BDF8);
+        } else if (ContactRepository.CAT_DELETED_DUP.equals(he.category)) {
+            h.tvNames.setTextColor(0xFFFB923C);
         } else {
             h.tvNames.setTextColor(0xFF4ADE80);
         }

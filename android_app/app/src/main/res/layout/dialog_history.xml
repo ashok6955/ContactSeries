@@ -47,7 +47,7 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- VIEW 1: SETTINGS HOME (3 CATEGORY BOXES + BACKUP BOX) -->
+    <!-- VIEW 1: SETTINGS HOME -->
     <ScrollView
         android:id="@+id/layoutSettingsHome"
         android:layout_width="match_parent"
@@ -65,12 +65,12 @@
                 android:id="@+id/boxNormal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="10dp"
                 android:background="@drawable/bg_card"
                 android:clickable="true"
                 android:focusable="true"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="14dp">
 
                 <TextView
                     android:id="@+id/tvBoxNormalTitle"
@@ -78,16 +78,16 @@
                     android:layout_height="wrap_content"
                     android:text="✅ Normal Customer (0)"
                     android:textColor="#4ADE80"
-                    android:textSize="17sp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="S1, S2, S3... वाले सभी कस्टमर की लिस्ट खोलें और Undo करें →"
+                    android:layout_marginTop="2dp"
+                    android:text="S1, S2, S3... कस्टमर देखें और Undo करें →"
                     android:textColor="#94A3B8"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <!-- Box 2: Fraud Customer -->
@@ -95,12 +95,12 @@
                 android:id="@+id/boxFraud"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="10dp"
                 android:background="@drawable/bg_card"
                 android:clickable="true"
                 android:focusable="true"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="14dp">
 
                 <TextView
                     android:id="@+id/tvBoxFraudTitle"
@@ -108,16 +108,16 @@
                     android:layout_height="wrap_content"
                     android:text="🚫 Fraud Customer (0)"
                     android:textColor="#F87171"
-                    android:textSize="17sp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Fraud CTM 1, 2, 3... कस्टमर की लिस्ट खोलें और Undo करें →"
+                    android:layout_marginTop="2dp"
+                    android:text="Fraud CTM कस्टमर देखें और Undo करें →"
                     android:textColor="#94A3B8"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <!-- Box 3: Group Customer -->
@@ -125,12 +125,12 @@
                 android:id="@+id/boxGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="10dp"
                 android:background="@drawable/bg_card"
                 android:clickable="true"
                 android:focusable="true"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="14dp">
 
                 <TextView
                     android:id="@+id/tvBoxGroupTitle"
@@ -138,72 +138,168 @@
                     android:layout_height="wrap_content"
                     android:text="👥 Group Customer (0)"
                     android:textColor="#38BDF8"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Group CTM 1, 2, 3... कस्टमर की लिस्ट खोलें और Undo करें →"
-                    android:textColor="#94A3B8"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <!-- Box 4: Permanent Backup & Restore -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_card"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="💾 Permanent Backup &amp; Restore"
-                    android:textColor="#FACC15"
                     android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="हर कॉन्टैक्ट एडिट पर ऑटो-बैकअप Downloads/ContactSeries_Backup में सेव होता है। आप इसे OneDrive / Telegram पर भी सेव करके कभी भी Restore कर सकते हैं।"
+                    android:layout_marginTop="2dp"
+                    android:text="Group CTM कस्टमर देखें और Undo करें →"
                     android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- Box 4: Deleted Duplicates -->
+            <LinearLayout
+                android:id="@+id/boxDeletedDup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/bg_card"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:id="@+id/tvBoxDeletedTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🗑️ Deleted Duplicates (0)"
+                    android:textColor="#FB923C"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="डिलीट हुए डबल नंबर देखें और चाहें तो वापस Undo करें →"
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- Duplicate Cleaner Action -->
+            <Button
+                android:id="@+id/btnCleanAllDup"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:backgroundTint="#EA580C"
+                android:text="🧹 सभी डबल नंबर सेफली साफ करें (Backup के साथ)"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <!-- Firebase Cloud Backup Box -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🔥 Firebase Auto-Cloud Backup"
+                    android:textColor="#FACC15"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <EditText
+                    android:id="@+id/etFirebaseUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_input"
+                    android:hint="https://your-app-default-rtdb.firebaseio.com"
+                    android:inputType="textUri"
+                    android:padding="9dp"
+                    android:textColor="#F1F5F9"
+                    android:textColorHint="#94A3B8"
                     android:textSize="12sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnFirebasePush"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#D97706"
+                        android:text="☁️ Firebase पर सेव करें"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnFirebasePull"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#16A34A"
+                        android:text="⬇️ Firebase से Restore"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Local Backup Box -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="💾 Phone Backup File (Downloads)"
+                    android:textColor="#E2E8F0"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
                     android:orientation="horizontal">
 
                     <Button
                         android:id="@+id/btnExportBackup"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_weight="1"
                         android:backgroundTint="#0284C7"
-                        android:text="📤 Save / Export Backup"
+                        android:text="📤 Export File"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        android:textSize="12sp" />
 
                     <Button
                         android:id="@+id/btnRestoreBackup"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="8dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
                         android:layout_weight="1"
-                        android:backgroundTint="#16A34A"
-                        android:text="📥 Restore Backup"
+                        android:backgroundTint="#334155"
+                        android:text="📥 Load File"
                         android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        android:textColor="#F1F5F9"
+                        android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
 
