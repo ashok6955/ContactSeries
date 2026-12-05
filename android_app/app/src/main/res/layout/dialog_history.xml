@@ -246,12 +246,13 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:background="@drawable/bg_input"
-                    android:hint="https://your-app-default-rtdb.firebaseio.com"
+                    android:hint="Firebase URL"
                     android:inputType="textUri"
                     android:padding="9dp"
                     android:textColor="#F1F5F9"
                     android:textColorHint="#94A3B8"
-                    android:textSize="12sp" />
+                    android:textSize="12sp"
+                    android:visibility="gone" />
 
                 <LinearLayout
                     android:layout_width="match_parent"

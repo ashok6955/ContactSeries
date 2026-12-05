@@ -64,7 +64,8 @@ public class OneDriveManager {
     }
 
     public boolean isConnected() {
-        return !prefs.getString(KEY_REFRESH_TOKEN, "").isEmpty();
+        return !prefs.getString(KEY_REFRESH_TOKEN, "").isEmpty()
+                || !prefs.getString(KEY_ACCESS_TOKEN, "").isEmpty();
     }
 
     public void startBrowserLogin(Context activityContext, String clientId) throws Exception {
@@ -191,13 +192,14 @@ public class OneDriveManager {
             throw new RuntimeException("HTTP " + code + " " + errBody);
         }
         conn.disconnect();
-        String ts = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
-        appendLog(ts + "  •  " + count + " कॉन्टैक्ट्स OneDrive पर सेव ✅");
+        String ts = new SimpleDateFormat("dd/MM/yyyy hh:mm:ss a", Locale.getDefault()).format(new Date());
+        String model = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL.replaceAll("[^a-zA-Z0-9_-]", "_");
+        appendLog("📅 " + ts + "\n✅ " + count + " कॉन्टैक्ट्स अपलोड हुए\n📁 ContactSeries_Backup/Backup_" + model + ".json");
     }
 
     public void logError(String msg) {
-        String ts = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
-        appendLog(ts + "  •  ❌ Error: " + (msg == null ? "Unknown" : msg));
+        String ts = new SimpleDateFormat("dd/MM/yyyy hh:mm:ss a", Locale.getDefault()).format(new Date());
+        appendLog("📅 " + ts + "\n❌ बैकअप फेल: " + (msg == null ? "Unknown" : msg));
     }
 
     public String downloadBackup() throws Exception {

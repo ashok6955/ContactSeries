@@ -270,25 +270,29 @@ public class ContactRepository {
         return result;
     }
 
-    private boolean hasStructuredNameRow(long rawContactId) {
+    private Set<Long> loadRawIdsWithStructuredName() {
+        Set<Long> set = new HashSet<>();
         ContentResolver cr = context.getContentResolver();
         try (Cursor c = cr.query(
                 ContactsContract.Data.CONTENT_URI,
-                new String[]{ContactsContract.Data._ID},
-                ContactsContract.Data.RAW_CONTACT_ID + "=? AND " + ContactsContract.Data.MIMETYPE + "=?",
-                new String[]{
-                        String.valueOf(rawContactId),
-                        ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
-                },
+                new String[]{ContactsContract.Data.RAW_CONTACT_ID},
+                ContactsContract.Data.MIMETYPE + "=?",
+                new String[]{ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE},
                 null
         )) {
-            return c != null && c.moveToFirst();
+            if (c != null) {
+                int idx = c.getColumnIndex(ContactsContract.Data.RAW_CONTACT_ID);
+                while (c.moveToNext()) {
+                    set.add(c.getLong(idx));
+                }
+            }
         }
+        return set;
     }
 
-    private void addUpdateNameOpsForContact(ArrayList<ContentProviderOperation> ops, List<Long> rawContactIds, String newName) {
+    private void addUpdateNameOpsForContact(ArrayList<ContentProviderOperation> ops, List<Long> rawContactIds, String newName, Set<Long> rawIdsWithName) {
         for (long rawContactId : rawContactIds) {
-            if (hasStructuredNameRow(rawContactId)) {
+            if (rawIdsWithName.contains(rawContactId)) {
                 ops.add(ContentProviderOperation.newUpdate(ContactsContract.Data.CONTENT_URI)
                         .withSelection(
                                 ContactsContract.Data.RAW_CONTACT_ID + "=? AND " + ContactsContract.Data.MIMETYPE + "=?",
@@ -312,6 +316,7 @@ public class ContactRepository {
                         .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, newName)
                         .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, newName)
                         .build());
+                rawIdsWithName.add(rawContactId);
             }
         }
     }
@@ -353,6 +358,7 @@ public class ContactRepository {
         }
 
         Set<Integer> usedNums = getUsedNumbers(allContacts, category);
+        Set<Long> rawIdsWithName = loadRawIdsWithStructuredName();
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
 
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
@@ -370,7 +376,7 @@ public class ContactRepository {
                     ? ("फ्रॉड कस्टमर " + nextNum)
                     : (CAT_GROUP.equals(category) ? ("ग्रुप सीटीएम " + nextNum) : ("Khata " + nextNum));
 
-            addUpdateNameOpsForContact(ops, item.rawContactIds, newName);
+            addUpdateNameOpsForContact(ops, item.rawContactIds, newName, rawIdsWithName);
 
             if (item.previousName.isEmpty() && !oldName.isEmpty()) {
                 item.previousName = oldName;
@@ -628,6 +634,7 @@ public class ContactRepository {
 
         ContentResolver cr = context.getContentResolver();
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        Set<Long> rawIdsWithName = loadRawIdsWithStructuredName();
         Set<Long> undoneRawIds = new HashSet<>();
         int done = 0;
 
@@ -666,7 +673,7 @@ public class ContactRepository {
 
             ContactItem target = he.rawContactId > 0 ? byRawId.get(he.rawContactId) : byContactId.get(he.contactId);
             if (target != null && !target.rawContactIds.isEmpty() && he.oldName != null && !he.oldName.equals("(नया नंबर)")) {
-                addUpdateNameOpsForContact(ops, target.rawContactIds, he.oldName);
+                addUpdateNameOpsForContact(ops, target.rawContactIds, he.oldName, rawIdsWithName);
                 target.displayName = he.oldName;
                 target.previousName = "";
                 undoneRawIds.add(target.primaryRawId);
@@ -887,6 +894,7 @@ public class ContactRepository {
         } catch (Exception ignored) {
         }
 
+        // Mirror permanently to Downloads/ContactSeries_Backup/
         savePermanentDownloadsCopy(bytes);
 
         // Background auto-sync to Firebase if configured

@@ -162,14 +162,16 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             executor.execute(() -> {
                 try {
                     repo.getOneDrive().handleAuthRedirect(data);
+                    int cnt = repo.syncToOneDriveNow();
                     runOnUiThread(() -> {
-                        Toast.makeText(this, "✅ OneDrive जुड़ गया! अब हर एडिट पर ऑटो-बैकअप होगा।", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "✅ OneDrive जुड़ गया और " + cnt + " कॉन्टैक्ट्स का बैकअप अपलोड हो गया!", Toast.LENGTH_LONG).show();
                         if (activeSettingsDialog != null && activeSettingsDialog.isShowing()) {
                             activeSettingsDialog.dismiss();
                             showHistoryDialog();
                         }
                     });
                 } catch (Exception e) {
+                    repo.getOneDrive().logError(e.getMessage());
                     runOnUiThread(() -> Toast.makeText(this, "OneDrive Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
                 }
             });
@@ -675,12 +677,13 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         btnOneDriveLogs.setOnClickListener(v -> {
             List<String> logs = repo.getOneDrive().loadLogs();
             if (logs.isEmpty()) {
-                Toast.makeText(this, "अभी तक कोई OneDrive अपलोड नहीं हुआ है", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "अभी तक कोई OneDrive अपलोड नहीं हुआ है — पहले 'Save Now' दबाकर टेस्ट करें", Toast.LENGTH_LONG).show();
                 return;
             }
             new AlertDialog.Builder(this)
-                    .setTitle("🕒 OneDrive Upload History")
+                    .setTitle("☁️ OneDrive Backup History (कुल " + logs.size() + ")")
                     .setItems(logs.toArray(new String[0]), null)
+                    .setPositiveButton("☁️ अभी नया बैकअप भेजें", (d, w) -> dialog.findViewById(R.id.btnOneDrivePush).performClick())
                     .setNegativeButton("बंद करें", null)
                     .show();
         });
