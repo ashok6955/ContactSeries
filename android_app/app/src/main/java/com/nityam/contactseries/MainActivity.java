@@ -360,6 +360,22 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 updateHeaderStats();
                 focusIncomingContact();
             });
+            // Automatic 4-phone background sync via Firebase shared_master
+            try {
+                ContactRepository.SyncResult sr = repo.autoFourPhoneSync(loaded);
+                if (sr.renamedLocally > 0 || sr.addedLocally > 0) {
+                    List<ContactItem> refreshed = repo.loadAllContacts();
+                    runOnUiThread(() -> {
+                        allContacts.clear();
+                        allContacts.addAll(refreshed);
+                        applyFilter();
+                        updateHeaderStats();
+                        tvStatus.setVisibility(View.VISIBLE);
+                        tvStatus.setText("🔄 4-Phone Auto-Sync: " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े!");
+                    });
+                }
+            } catch (Exception ignored) {
+            }
         });
     }
 

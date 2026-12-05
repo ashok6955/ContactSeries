@@ -45,6 +45,7 @@ public class ContactRepository {
     public static final String CAT_FRAUD = "FRAUD";
     public static final String CAT_GROUP = "GROUP";
     public static final String CAT_DELETED_DUP = "DELETED_DUP";
+    public static final String CAT_SYNCED_NEW = "SYNCED_NEW";
 
     private static final String PREFS = "contact_series_prefs";
     private static final String KEY_FIREBASE_URL = "firebase_db_url";
@@ -443,6 +444,7 @@ public class ContactRepository {
             allContacts.removeAll(deletedItems);
         }
         appendHistory(newHistory);
+        pushEditsToSharedMasterAsync(newHistory);
         return done;
     }
 
@@ -649,7 +651,16 @@ public class ContactRepository {
 
         for (int i = 0; i < toUndo.size(); i++) {
             HistoryEntry he = toUndo.get(i);
-            if (CAT_DELETED_DUP.equals(he.category)) {
+            if (CAT_SYNCED_NEW.equals(he.category)) {
+                if (he.rawContactId > 0) {
+                    ops.add(ContentProviderOperation.newDelete(ContactsContract.RawContacts.CONTENT_URI)
+                            .withSelection(ContactsContract.RawContacts._ID + "=?",
+                                    new String[]{String.valueOf(he.rawContactId)})
+                            .build());
+                    undoneRawIds.add(he.rawContactId);
+                    done++;
+                }
+            } else if (CAT_DELETED_DUP.equals(he.category)) {
                 int rawOpIdx = ops.size();
                 ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
                         .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
@@ -928,6 +939,228 @@ public class ContactRepository {
                 }
             }).start();
         }
+    }
+
+    public static class SyncResult {
+        public int pushedToMaster;
+        public int renamedLocally;
+        public int addedLocally;
+    }
+
+    private static boolean isTaggedName(String name) {
+        if (name == null) return false;
+        String n = name.trim();
+        return S_PATTERN.matcher(n).matches()
+                || FRAUD_PATTERN.matcher(n).matches()
+                || GROUP_PATTERN.matcher(n).matches();
+    }
+
+    private String detectCategoryFromName(String name) {
+        if (name == null) return CAT_SERIES;
+        String n = name.trim();
+        if (FRAUD_PATTERN.matcher(n).matches()) return CAT_FRAUD;
+        if (GROUP_PATTERN.matcher(n).matches()) return CAT_GROUP;
+        return CAT_SERIES;
+    }
+
+    /**
+     * Automatic 2-way 4-phone sync via Firebase /shared_master.json.
+     * - Pushes local contacts/edits to shared_master.
+     * - Renames mismatched local contacts to match master (with Undo history).
+     * - Adds missing master contacts to this phone (with Undo history).
+     */
+    public synchronized SyncResult autoFourPhoneSync(List<ContactItem> allContacts) throws Exception {
+        SyncResult res = new SyncResult();
+        String fbUrl = getFirebaseUrl();
+        if (fbUrl.isEmpty()) return res;
+
+        String masterUrl = fbUrl + "/shared_master.json";
+        HttpURLConnection getConn = (HttpURLConnection) new URL(masterUrl).openConnection();
+        getConn.setRequestMethod("GET");
+        getConn.setConnectTimeout(8000);
+        getConn.setReadTimeout(12000);
+        int code = getConn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            getConn.disconnect();
+            return res;
+        }
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(getConn.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+        }
+        getConn.disconnect();
+
+        String rawJson = sb.toString().trim();
+        JSONObject master = (rawJson.isEmpty() || "null".equals(rawJson)) ? new JSONObject() : new JSONObject(rawJson);
+
+        // 1. Index local contacts by phoneNorm
+        Map<String, ContactItem> localByPhone = new HashMap<>();
+        for (ContactItem c : allContacts) {
+            if (!c.phoneNorm.isEmpty() && !localByPhone.containsKey(c.phoneNorm)) {
+                localByPhone.put(c.phoneNorm, c);
+            }
+        }
+
+        // 2. Find local contacts that should be pushed to shared_master
+        JSONObject patchPayload = new JSONObject();
+        long nowMs = System.currentTimeMillis();
+        for (Map.Entry<String, ContactItem> e : localByPhone.entrySet()) {
+            String phoneNorm = e.getKey();
+            ContactItem local = e.getValue();
+            String localName = local.displayName == null ? "" : local.displayName.trim();
+            if (localName.isEmpty()) continue;
+
+            JSONObject existing = master.optJSONObject(phoneNorm);
+            boolean shouldPush = false;
+            if (existing == null) {
+                shouldPush = true;
+            } else {
+                String masterName = existing.optString("name", "").trim();
+                if (!isTaggedName(masterName) && isTaggedName(localName)) {
+                    shouldPush = true;
+                }
+            }
+            if (shouldPush) {
+                JSONObject obj = new JSONObject();
+                obj.put("name", localName);
+                obj.put("phone", local.phone);
+                obj.put("updatedAt", nowMs);
+                patchPayload.put(phoneNorm, obj);
+                master.put(phoneNorm, obj);
+                res.pushedToMaster++;
+            }
+        }
+
+        if (patchPayload.length() > 0) {
+            HttpURLConnection patchConn = (HttpURLConnection) new URL(masterUrl).openConnection();
+            patchConn.setRequestMethod("PATCH");
+            patchConn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            patchConn.setDoOutput(true);
+            try (OutputStream os = patchConn.getOutputStream()) {
+                os.write(patchPayload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            patchConn.getResponseCode();
+            patchConn.disconnect();
+        }
+
+        // 3. Apply master updates & missing contacts to this phone (with Undo history!)
+        ContentResolver cr = context.getContentResolver();
+        Set<Long> rawIdsWithName = loadRawIdsWithStructuredName();
+        String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        List<HistoryEntry> newHistory = new ArrayList<>();
+
+        java.util.Iterator<String> keys = master.keys();
+        while (keys.hasNext()) {
+            String phoneNorm = keys.next();
+            JSONObject obj = master.optJSONObject(phoneNorm);
+            if (obj == null) continue;
+            String masterName = obj.optString("name", "").trim();
+            String masterPhone = obj.optString("phone", phoneNorm).trim();
+            if (masterName.isEmpty()) continue;
+
+            ContactItem local = localByPhone.get(phoneNorm);
+            if (local != null) {
+                String localName = local.displayName == null ? "" : local.displayName.trim();
+                if (!masterName.equals(localName) && (isTaggedName(masterName) || localName.isEmpty())) {
+                    addUpdateNameOpsForContact(ops, local.rawContactIds, masterName, rawIdsWithName);
+                    if (local.previousName.isEmpty() && !localName.isEmpty()) {
+                        local.previousName = localName;
+                    }
+                    local.displayName = masterName;
+
+                    HistoryEntry he = new HistoryEntry();
+                    he.rawContactId = local.primaryRawId;
+                    he.contactId = local.contactId;
+                    he.oldName = localName;
+                    he.newName = masterName;
+                    he.phone = local.phone;
+                    he.time = nowStr;
+                    he.category = detectCategoryFromName(masterName);
+                    newHistory.add(he);
+                    res.renamedLocally++;
+                }
+            } else {
+                // Missing on this phone -> create it with Undo record
+                int rawIdx = ops.size();
+                ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                        .build());
+                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIdx)
+                        .withValue(ContactsContract.Data.MIMETYPE,
+                                ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, masterName)
+                        .build());
+                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIdx)
+                        .withValue(ContactsContract.Data.MIMETYPE,
+                                ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                        .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, masterPhone)
+                        .withValue(ContactsContract.CommonDataKinds.Phone.TYPE,
+                                ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                        .build());
+
+                HistoryEntry he = new HistoryEntry();
+                he.rawContactId = -1;
+                he.contactId = -1;
+                he.oldName = "(4-Phone Sync से जुड़ा)";
+                he.newName = masterName;
+                he.phone = masterPhone;
+                he.time = nowStr;
+                he.category = detectCategoryFromName(masterName);
+                newHistory.add(he);
+                res.addedLocally++;
+            }
+
+            if (ops.size() >= 36) {
+                cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                ops.clear();
+            }
+        }
+
+        if (!ops.isEmpty()) {
+            cr.applyBatch(ContactsContract.AUTHORITY, ops);
+            ops.clear();
+        }
+        if (!newHistory.isEmpty()) {
+            appendHistory(newHistory);
+        }
+        return res;
+    }
+
+    public void pushEditsToSharedMasterAsync(List<HistoryEntry> entries) {
+        final String fbUrl = getFirebaseUrl();
+        if (fbUrl.isEmpty() || entries == null || entries.isEmpty()) return;
+        new Thread(() -> {
+            try {
+                JSONObject patch = new JSONObject();
+                long nowMs = System.currentTimeMillis();
+                for (HistoryEntry he : entries) {
+                    if (CAT_DELETED_DUP.equals(he.category)) continue;
+                    String pNorm = normalizePhone(he.phone);
+                    if (pNorm.isEmpty() || he.newName == null || he.newName.trim().isEmpty()) continue;
+                    JSONObject obj = new JSONObject();
+                    obj.put("name", he.newName.trim());
+                    obj.put("phone", he.phone);
+                    obj.put("updatedAt", nowMs);
+                    patch.put(pNorm, obj);
+                }
+                if (patch.length() == 0) return;
+                HttpURLConnection conn = (HttpURLConnection) new URL(fbUrl + "/shared_master.json").openConnection();
+                conn.setRequestMethod("PATCH");
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                conn.setDoOutput(true);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(patch.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                conn.getResponseCode();
+                conn.disconnect();
+            } catch (Exception ignored) {
+            }
+        }).start();
     }
 
     public void syncPendingBackupsIfNeeded(List<ContactItem> allContacts) {
