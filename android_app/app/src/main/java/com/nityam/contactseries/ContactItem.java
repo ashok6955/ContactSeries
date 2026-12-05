@@ -26,16 +26,28 @@ public class ContactItem {
         this.selected = false;
     }
 
+    private static boolean hasPrefixAndDigits(String s, String prefix) {
+        if (!s.startsWith(prefix) || s.length() <= prefix.length()) return false;
+        for (int i = prefix.length(); i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
     public boolean isSeries() {
-        return displayName.trim().matches("^(?:Khata|खाता) \\d+$");
+        String n = displayName.trim();
+        return hasPrefixAndDigits(n, "Khata ") || hasPrefixAndDigits(n, "खाता ");
     }
 
     public boolean isFraud() {
-        return displayName.trim().matches("^(?:Fraud CTM|फ्रॉड कस्टमर) \\d+$");
+        String n = displayName.trim();
+        return hasPrefixAndDigits(n, "Fraud CTM ") || hasPrefixAndDigits(n, "फ्रॉड कस्टमर ");
     }
 
     public boolean isGroup() {
-        return displayName.trim().matches("^(?:Group CTM|ग्रुप सीटीएम) \\d+$");
+        String n = displayName.trim();
+        return hasPrefixAndDigits(n, "Group CTM ") || hasPrefixAndDigits(n, "ग्रुप सीटीएम ");
     }
 
     public boolean isTagged() {

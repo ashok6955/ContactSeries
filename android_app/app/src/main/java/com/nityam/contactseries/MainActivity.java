@@ -367,25 +367,46 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         executor.execute(() -> {
             List<ContactItem> loaded = repo.loadAllContacts();
             repo.syncPendingBackupsIfNeeded(loaded);
+
+            String statsLine = String.format(
+                    "कुल: %d | %s | %s | %s",
+                    loaded.size(),
+                    repo.peekNextCode(loaded, ContactRepository.CAT_SERIES),
+                    repo.peekNextCode(loaded, ContactRepository.CAT_FRAUD),
+                    repo.peekNextCode(loaded, ContactRepository.CAT_GROUP)
+            );
+            int histCount = repo.loadHistory().size();
+
             runOnUiThread(() -> {
                 allContacts.clear();
                 allContacts.addAll(loaded);
+                btnHistory.setText("⚙️ Settings (" + histCount + ")");
+                tvStats.setText(statsLine);
                 applyFilter();
-                updateHeaderStats();
                 focusIncomingContact();
             });
+
             // Automatic 4-phone background sync via Firebase shared_master (only when not editing)
             if (!isUpdatingBatch) {
                 try {
                     ContactRepository.SyncResult sr = repo.autoFourPhoneSync(new ArrayList<>(loaded));
                     if ((sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
                         List<ContactItem> refreshed = repo.loadAllContacts();
+                        String refStats = String.format(
+                                "कुल: %d | %s | %s | %s",
+                                refreshed.size(),
+                                repo.peekNextCode(refreshed, ContactRepository.CAT_SERIES),
+                                repo.peekNextCode(refreshed, ContactRepository.CAT_FRAUD),
+                                repo.peekNextCode(refreshed, ContactRepository.CAT_GROUP)
+                        );
+                        int refHist = repo.loadHistory().size();
                         runOnUiThread(() -> {
                             if (isUpdatingBatch) return;
                             allContacts.clear();
                             allContacts.addAll(refreshed);
+                            btnHistory.setText("⚙️ Settings (" + refHist + ")");
+                            tvStats.setText(refStats);
                             applyFilter();
-                            updateHeaderStats();
                             tvStatus.setVisibility(View.VISIBLE);
                             tvStatus.setText("🔄 4-Phone Auto-Sync: " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े!");
                         });
@@ -411,53 +432,69 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     }
 
     private void applyFilter() {
-        String q = etSearch.getText().toString().trim().toLowerCase();
-        String qDigits = q.replaceAll("\\D", "");
-        int pendingCnt = 0;
-        int doneCnt = 0;
-        List<ContactItem> filtered = new ArrayList<>();
+        final String q = etSearch.getText().toString().trim().toLowerCase();
+        final String qDigits = q.replaceAll("\\D", "");
+        final String currentFilter = listFilter;
+        final List<ContactItem> snap = new ArrayList<>(allContacts);
 
-        for (ContactItem item : allContacts) {
-            boolean tagged = item.isTagged();
-            if (tagged) doneCnt++; else pendingCnt++;
+        executor.execute(() -> {
+            int pendingCnt = 0;
+            int doneCnt = 0;
+            List<ContactItem> filtered = new ArrayList<>();
 
-            if ("PENDING".equals(listFilter) && tagged) continue;
-            if ("DONE".equals(listFilter) && !tagged) continue;
+            for (ContactItem item : snap) {
+                boolean tagged = item.isTagged();
+                if (tagged) doneCnt++; else pendingCnt++;
 
-            if (q.isEmpty()) {
-                filtered.add(item);
-            } else {
-                boolean match = item.displayName.toLowerCase().contains(q)
-                        || item.phone.toLowerCase().contains(q)
-                        || item.phoneNorm.contains(q)
-                        || item.previousName.toLowerCase().contains(q);
-                if (!match && !qDigits.isEmpty()) {
-                    match = item.phoneNorm.contains(qDigits)
-                            || item.phone.replaceAll("\\D", "").contains(qDigits);
-                }
-                if (match) {
+                if ("PENDING".equals(currentFilter) && tagged) continue;
+                if ("DONE".equals(currentFilter) && !tagged) continue;
+
+                if (q.isEmpty()) {
                     filtered.add(item);
+                } else {
+                    boolean match = item.displayName.toLowerCase().contains(q)
+                            || item.phone.toLowerCase().contains(q)
+                            || item.phoneNorm.contains(q)
+                            || item.previousName.toLowerCase().contains(q);
+                    if (!match && !qDigits.isEmpty()) {
+                        match = item.phoneNorm.contains(qDigits)
+                                || item.phone.replaceAll("\\D", "").contains(qDigits);
+                    }
+                    if (match) {
+                        filtered.add(item);
+                    }
                 }
             }
-        }
 
-        btnFilterPending.setText("⏳ बाकी (" + pendingCnt + ")");
-        btnFilterDone.setText("✅ Khata (" + doneCnt + ")");
-        btnFilterAll.setText("📋 सभी (" + allContacts.size() + ")");
-        adapter.setItems(filtered);
-        onSelectionChanged();
+            final int pCnt = pendingCnt;
+            final int dCnt = doneCnt;
+            final int totalCnt = snap.size();
+            runOnUiThread(() -> {
+                btnFilterPending.setText("⏳ बाकी (" + pCnt + ")");
+                btnFilterDone.setText("✅ Khata (" + dCnt + ")");
+                btnFilterAll.setText("📋 सभी (" + totalCnt + ")");
+                adapter.setItems(filtered);
+                onSelectionChanged();
+            });
+        });
     }
 
     private void updateHeaderStats() {
-        int histCount = repo.loadHistory().size();
-        btnHistory.setText("⚙️ Settings (" + histCount + ")");
-        tvStats.setText(String.format(
-                "कुल: %d | %s | %s | %s",
-                allContacts.size(),
-                repo.peekNextCode(allContacts, ContactRepository.CAT_SERIES),
-                repo.peekNextCode(allContacts, ContactRepository.CAT_FRAUD),
-                repo.peekNextCode(allContacts, ContactRepository.CAT_GROUP)
-        ));
+        final List<ContactItem> snap = new ArrayList<>(allContacts);
+        executor.execute(() -> {
+            int histCount = repo.loadHistory().size();
+            String statsLine = String.format(
+                    "कुल: %d | %s | %s | %s",
+                    snap.size(),
+                    repo.peekNextCode(snap, ContactRepository.CAT_SERIES),
+                    repo.peekNextCode(snap, ContactRepository.CAT_FRAUD),
+                    repo.peekNextCode(snap, ContactRepository.CAT_GROUP)
+            );
+            runOnUiThread(() -> {
+                btnHistory.setText("⚙️ Settings (" + histCount + ")");
+                tvStats.setText(statsLine);
+            });
+        });
     }
 
     private void updateSelHighlight(int activeLimit) {
