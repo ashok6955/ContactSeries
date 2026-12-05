@@ -5,9 +5,12 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.database.ContentObserver;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.ContactsContract;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -70,6 +73,9 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     private long pendingLookupRawId = -1;
     private Dialog activeSettingsDialog = null;
     private volatile boolean isUpdatingBatch = false;
+    private volatile boolean isSyncRunning = false;
+    private volatile boolean contactsChangedExternally = false;
+    private ContentObserver contactsObserver;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -128,8 +134,41 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
         setMode(ContactRepository.CAT_SERIES);
         AutoSyncJobService.schedule(this);
+        contactsObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override
+            public void onChange(boolean selfChange) {
+                if (!isUpdatingBatch && !isSyncRunning) {
+                    contactsChangedExternally = true;
+                }
+            }
+        };
+        try {
+            getContentResolver().registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, contactsObserver);
+        } catch (Exception ignored) {
+        }
         extractIncomingTarget(getIntent());
         checkPermissionsAndLoad();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (contactsChangedExternally && !isUpdatingBatch && !isSyncRunning
+                && androidx.core.content.ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            contactsChangedExternally = false;
+            checkPermissionsAndLoad();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (contactsObserver != null) {
+            try {
+                getContentResolver().unregisterContentObserver(contactsObserver);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void setMode(String mode) {
@@ -391,9 +430,10 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             });
 
             // Automatic Duplicate Cleanup + 4-phone background sync on dedicated syncExecutor
-            if (!isUpdatingBatch) {
+            if (!isUpdatingBatch && !isSyncRunning) {
                 syncExecutor.execute(() -> {
-                    if (isUpdatingBatch) return;
+                    if (isUpdatingBatch || isSyncRunning) return;
+                    isSyncRunning = true;
                     runOnUiThread(() -> {
                         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                         tvStatus.setVisibility(View.VISIBLE);
@@ -500,6 +540,9 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                             tvStatus.setVisibility(View.VISIBLE);
                             tvStatus.setText("⚠️ Sync रुका: " + e.getMessage());
                         });
+                    } finally {
+                        isSyncRunning = false;
+                        contactsChangedExternally = false;
                     }
                 });
             }
