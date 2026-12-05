@@ -404,11 +404,14 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
         View layoutHome = dialog.findViewById(R.id.layoutSettingsHome);
         View layoutList = dialog.findViewById(R.id.layoutCategoryList);
+        View layoutDups = dialog.findViewById(R.id.layoutDuplicatesList);
 
         TextView tvBoxNormalTitle = dialog.findViewById(R.id.tvBoxNormalTitle);
         TextView tvBoxFraudTitle = dialog.findViewById(R.id.tvBoxFraudTitle);
         TextView tvBoxGroupTitle = dialog.findViewById(R.id.tvBoxGroupTitle);
         TextView tvBoxDeletedTitle = dialog.findViewById(R.id.tvBoxDeletedTitle);
+        TextView tvBoxDuplicatesTitle = dialog.findViewById(R.id.tvBoxDuplicatesTitle);
+        TextView tvDupSummary = dialog.findViewById(R.id.tvDupSummary);
         EditText etFirebaseUrl = dialog.findViewById(R.id.etFirebaseUrl);
         etFirebaseUrl.setText(repo.getFirebaseUrl());
 
@@ -418,9 +421,12 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         TextView tvHistEmpty = dialog.findViewById(R.id.tvHistEmpty);
         RecyclerView rvHist = dialog.findViewById(R.id.rvHistory);
         rvHist.setLayoutManager(new LinearLayoutManager(this));
+        RecyclerView rvDups = dialog.findViewById(R.id.rvDuplicates);
+        rvDups.setLayoutManager(new LinearLayoutManager(this));
 
         final String[] activeCategory = {ContactRepository.CAT_SERIES};
         final HistoryAdapter[] histAdapterHolder = new HistoryAdapter[1];
+        final DuplicateAdapter[] dupAdapterHolder = new DuplicateAdapter[1];
 
         Runnable refreshHomeCounts = () -> {
             int nCnt = 0, fCnt = 0, gCnt = 0, dCnt = 0;
@@ -430,10 +436,26 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 else if (ContactRepository.CAT_DELETED_DUP.equals(he.category)) dCnt++;
                 else nCnt++;
             }
+            List<ContactRepository.DuplicateGroup> dups = repo.getDuplicateGroups(allContacts);
+            int extraCopies = 0;
+            for (ContactRepository.DuplicateGroup dg : dups) extraCopies += (dg.count - 1);
+
             tvBoxNormalTitle.setText("✅ Normal Customer (" + nCnt + ")");
             tvBoxFraudTitle.setText("🚫 Fraud Customer (" + fCnt + ")");
             tvBoxGroupTitle.setText("👥 Group Customer (" + gCnt + ")");
             tvBoxDeletedTitle.setText("🗑️ Deleted Duplicates (" + dCnt + ")");
+            tvBoxDuplicatesTitle.setText("🔁 Duplicate Numbers (" + dups.size() + " नंबर • " + extraCopies + " एक्स्ट्रा)");
+        };
+
+        Runnable refreshDuplicatesList = () -> {
+            List<ContactRepository.DuplicateGroup> dups = repo.getDuplicateGroups(allContacts);
+            int extraCopies = 0;
+            for (ContactRepository.DuplicateGroup dg : dups) extraCopies += (dg.count - 1);
+            tvDupSummary.setText(String.format(
+                    "फोन में कुल: %d | डबल नंबर: %d | एक्स्ट्रा कॉपी: %d",
+                    allContacts.size(), dups.size(), extraCopies
+            ));
+            dupAdapterHolder[0].setItems(dups);
         };
 
         Runnable refreshCategoryList = () -> {
@@ -451,6 +473,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         Runnable showHome = () -> {
             layoutHome.setVisibility(View.VISIBLE);
             layoutList.setVisibility(View.GONE);
+            layoutDups.setVisibility(View.GONE);
             btnBack.setVisibility(View.GONE);
             tvTitle.setText("⚙️ Settings & Backup");
             refreshHomeCounts.run();
@@ -459,6 +482,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         Runnable openCategory = () -> {
             layoutHome.setVisibility(View.GONE);
             layoutList.setVisibility(View.VISIBLE);
+            layoutDups.setVisibility(View.GONE);
             btnBack.setVisibility(View.VISIBLE);
             if (ContactRepository.CAT_FRAUD.equals(activeCategory[0])) tvTitle.setText("🚫 Fraud Customer");
             else if (ContactRepository.CAT_GROUP.equals(activeCategory[0])) tvTitle.setText("👥 Group Customer");
@@ -466,6 +490,31 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             else tvTitle.setText("✅ Normal Customer");
             refreshCategoryList.run();
         };
+
+        dupAdapterHolder[0] = new DuplicateAdapter(group -> executor.execute(() -> {
+            try {
+                int removed = repo.cleanSingleDuplicateGroup(group, allContacts);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "🧹 " + removed + " डबल कॉपी बैकअप के साथ साफ!", Toast.LENGTH_SHORT).show();
+                    applyFilter();
+                    updateHeaderStats();
+                    refreshDuplicatesList.run();
+                    refreshHomeCounts.run();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }));
+        rvDups.setAdapter(dupAdapterHolder[0]);
+
+        dialog.findViewById(R.id.boxDuplicates).setOnClickListener(v -> {
+            layoutHome.setVisibility(View.GONE);
+            layoutList.setVisibility(View.GONE);
+            layoutDups.setVisibility(View.VISIBLE);
+            btnBack.setVisibility(View.VISIBLE);
+            tvTitle.setText("🔁 Duplicate Numbers");
+            refreshDuplicatesList.run();
+        });
 
         histAdapterHolder[0] = new HistoryAdapter(new HistoryAdapter.Listener() {
             @Override

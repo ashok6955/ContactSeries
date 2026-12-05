@@ -85,6 +85,13 @@ public class ContactRepository {
         public boolean selected;
     }
 
+    public static class DuplicateGroup {
+        public String phoneNorm;
+        public String phoneDisplay;
+        public int count;
+        public final List<ContactItem> items = new ArrayList<>();
+    }
+
     public ContactRepository(Context context) {
         this.context = context.getApplicationContext();
         this.prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -396,6 +403,73 @@ public class ContactRepository {
         }
         appendHistory(newHistory);
         return done;
+    }
+
+    /** Group all duplicate phone numbers (appearing 2+ times), sorted highest count first. */
+    public List<DuplicateGroup> getDuplicateGroups(List<ContactItem> allContacts) {
+        Map<String, DuplicateGroup> map = new LinkedHashMap<>();
+        for (ContactItem c : allContacts) {
+            if (c.phoneNorm.isEmpty()) continue;
+            DuplicateGroup g = map.get(c.phoneNorm);
+            if (g == null) {
+                g = new DuplicateGroup();
+                g.phoneNorm = c.phoneNorm;
+                g.phoneDisplay = c.phone;
+                map.put(c.phoneNorm, g);
+            }
+            g.items.add(c);
+            g.count = g.items.size();
+        }
+        List<DuplicateGroup> dups = new ArrayList<>();
+        for (DuplicateGroup g : map.values()) {
+            if (g.count >= 2) {
+                dups.add(g);
+            }
+        }
+        java.util.Collections.sort(dups, (a, b) -> Integer.compare(b.count, a.count));
+        return dups;
+    }
+
+    /** Clean duplicates for a single phone number group (keeps 1, backs up & deletes extras). */
+    public int cleanSingleDuplicateGroup(DuplicateGroup group, List<ContactItem> allContacts) throws Exception {
+        if (group == null || group.items.size() < 2) return 0;
+        ContactItem keeper = group.items.get(0);
+        for (ContactItem c : group.items) {
+            if (c.isTagged()) {
+                keeper = c;
+                break;
+            }
+        }
+        ContentResolver cr = context.getContentResolver();
+        String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        List<HistoryEntry> newHistory = new ArrayList<>();
+        List<ContactItem> toRemove = new ArrayList<>();
+
+        for (ContactItem dup : group.items) {
+            if (dup.primaryRawId == keeper.primaryRawId) continue;
+            ops.add(ContentProviderOperation.newDelete(ContactsContract.RawContacts.CONTENT_URI)
+                    .withSelection(ContactsContract.RawContacts._ID + "=?",
+                            new String[]{String.valueOf(dup.primaryRawId)})
+                    .build());
+
+            HistoryEntry dh = new HistoryEntry();
+            dh.rawContactId = dup.primaryRawId;
+            dh.contactId = dup.contactId;
+            dh.oldName = dup.displayName.isEmpty() ? "(नाम खाली)" : dup.displayName;
+            dh.newName = "Dup of " + (keeper.displayName.isEmpty() ? keeper.phone : keeper.displayName);
+            dh.phone = dup.phone;
+            dh.time = nowStr;
+            dh.category = CAT_DELETED_DUP;
+            newHistory.add(dh);
+            toRemove.add(dup);
+        }
+        if (!ops.isEmpty()) {
+            cr.applyBatch(ContactsContract.AUTHORITY, ops);
+            allContacts.removeAll(toRemove);
+            appendHistory(newHistory);
+        }
+        return toRemove.size();
     }
 
     /** Clean all duplicate phone numbers across the entire contact list safely with backup. */
