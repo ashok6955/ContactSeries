@@ -2,9 +2,13 @@ package com.nityam.contactseries;
 
 import android.Manifest;
 import android.app.Dialog;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.ContactsContract;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -45,6 +49,8 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     private EditText etSearch, etFraudPhone;
     private Button btnEditSelected, btnFraudSelected, btnHistory;
     private ProgressBar progressBar;
+    private String pendingLookupPhone = "";
+    private long pendingLookupContactId = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -83,7 +89,72 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             @Override public void afterTextChanged(Editable s) {}
         });
 
+        extractIncomingTarget(getIntent());
         checkPermissionsAndLoad();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        extractIncomingTarget(intent);
+        if (!allContacts.isEmpty()) {
+            focusIncomingContact();
+        }
+    }
+
+    private void extractIncomingTarget(Intent intent) {
+        pendingLookupPhone = "";
+        pendingLookupContactId = -1;
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data == null) return;
+
+        if ("tel".equalsIgnoreCase(data.getScheme())) {
+            pendingLookupPhone = ContactRepository.normalizePhone(data.getSchemeSpecificPart());
+            return;
+        }
+        if ("content".equalsIgnoreCase(data.getScheme())) {
+            try (Cursor c = getContentResolver().query(data, new String[]{ContactsContract.Contacts._ID}, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    pendingLookupContactId = c.getLong(0);
+                }
+            } catch (Exception ignored) {
+            }
+            if (pendingLookupContactId <= 0) {
+                try {
+                    String last = data.getLastPathSegment();
+                    if (last != null) pendingLookupContactId = Long.parseLong(last);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private void focusIncomingContact() {
+        if (pendingLookupContactId > 0) {
+            for (ContactItem item : allContacts) {
+                if (item.contactId == pendingLookupContactId) {
+                    if (!item.phoneNorm.isEmpty()) {
+                        etSearch.setText(item.phoneNorm);
+                        etFraudPhone.setText(item.phone);
+                    } else {
+                        etSearch.setText(item.displayName);
+                    }
+                    tvStatus.setVisibility(View.VISIBLE);
+                    tvStatus.setText("📲 WhatsApp से खुला: " + (item.displayName.isEmpty() ? "(नाम खाली)" : item.displayName));
+                    pendingLookupContactId = -1;
+                    return;
+                }
+            }
+        }
+        if (!pendingLookupPhone.isEmpty()) {
+            etSearch.setText(pendingLookupPhone);
+            etFraudPhone.setText(pendingLookupPhone);
+            tvStatus.setVisibility(View.VISIBLE);
+            tvStatus.setText("📲 नंबर खुला: " + pendingLookupPhone);
+            pendingLookupPhone = "";
+        }
     }
 
     private void checkPermissionsAndLoad() {
@@ -122,6 +193,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 allContacts.addAll(loaded);
                 applyFilter();
                 updateHeaderStats();
+                focusIncomingContact();
             });
         });
     }
