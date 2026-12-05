@@ -945,6 +945,44 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         dialog.findViewById(R.id.boxDeletedForeign).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_DELETED_FOREIGN; openCategory.run(); });
         dialog.findViewById(R.id.boxDeletedNoPhone).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_DELETED_NO_PHONE; openCategory.run(); });
 
+        dialog.findViewById(R.id.btnImportWhatsApp).setOnClickListener(v -> {
+            pbSettings.setVisibility(View.VISIBLE);
+            tvSettingsProgress.setVisibility(View.VISIBLE);
+            tvSettingsProgress.setText("⏳ WhatsApp / Business के नंबर जांचे जा रहे हैं...");
+            executor.execute(() -> {
+                try {
+                    int imported = repo.importMissingWhatsAppContacts(allContacts, (done, tot) ->
+                            runOnUiThread(() -> {
+                                pbSettings.setMax(tot);
+                                pbSettings.setProgress(done);
+                                tvSettingsProgress.setText("📲 WhatsApp से लाए गए: " + done + " / " + tot);
+                            }));
+                    if (imported > 0) {
+                        List<ContactItem> refreshed = repo.loadAllContacts();
+                        runOnUiThread(() -> {
+                            allContacts.clear();
+                            allContacts.addAll(refreshed);
+                            pbSettings.setVisibility(View.GONE);
+                            tvSettingsProgress.setText("✅ WhatsApp / Business से " + imported + " नए नंबर फोन में आ गए!");
+                            applyFilter();
+                            updateHeaderStats();
+                            refreshHomeCounts.run();
+                        });
+                    } else {
+                        runOnUiThread(() -> {
+                            pbSettings.setVisibility(View.GONE);
+                            tvSettingsProgress.setText("✅ WhatsApp / Business के सभी 10-डिजिट नंबर पहले से फोन में हैं!");
+                        });
+                    }
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        pbSettings.setVisibility(View.GONE);
+                        tvSettingsProgress.setText("❌ Error: " + e.getMessage());
+                    });
+                }
+            });
+        });
+
         dialog.findViewById(R.id.btnCleanAllDup).setOnClickListener(v ->
                 new AlertDialog.Builder(this)
                         .setTitle("डबल नंबर साफ करें?")

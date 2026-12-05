@@ -754,6 +754,118 @@ public class ContactRepository {
         return done;
     }
 
+    /** Import 10-digit Indian numbers from WhatsApp / WhatsApp Business that are missing from Phone/Google Contacts. */
+    public int importMissingWhatsAppContacts(List<ContactItem> existingContacts, ProgressListener listener) throws Exception {
+        Set<String> knownPhones = new HashSet<>();
+        if (existingContacts != null) {
+            for (ContactItem c : existingContacts) {
+                if (!c.phoneNorm.isEmpty()) knownPhones.add(c.phoneNorm);
+            }
+        }
+
+        ContentResolver cr = context.getContentResolver();
+        Set<Long> waRawIds = new HashSet<>();
+        try (Cursor rc = cr.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                new String[]{ContactsContract.RawContacts._ID},
+                ContactsContract.RawContacts.DELETED + "=0 AND " + ContactsContract.RawContacts.ACCOUNT_TYPE + " IN ('com.whatsapp.w4b', 'com.whatsapp')",
+                null,
+                null
+        )) {
+            if (rc != null) {
+                int idx = rc.getColumnIndex(ContactsContract.RawContacts._ID);
+                while (rc.moveToNext()) waRawIds.add(rc.getLong(idx));
+            }
+        }
+        if (waRawIds.isEmpty()) return 0;
+
+        Map<Long, String> namesByRaw = new HashMap<>();
+        Map<Long, String> phonesByRaw = new HashMap<>();
+        try (Cursor dc = cr.query(
+                ContactsContract.Data.CONTENT_URI,
+                new String[]{
+                        ContactsContract.Data.RAW_CONTACT_ID,
+                        ContactsContract.Data.MIMETYPE,
+                        ContactsContract.Data.DATA1
+                },
+                ContactsContract.Data.MIMETYPE + " IN (?, ?)",
+                new String[]{
+                        ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE,
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
+                },
+                null
+        )) {
+            if (dc != null) {
+                int idxRid = dc.getColumnIndex(ContactsContract.Data.RAW_CONTACT_ID);
+                int idxMime = dc.getColumnIndex(ContactsContract.Data.MIMETYPE);
+                int idxVal = dc.getColumnIndex(ContactsContract.Data.DATA1);
+                while (dc.moveToNext()) {
+                    long rid = dc.getLong(idxRid);
+                    if (!waRawIds.contains(rid)) continue;
+                    String mime = dc.getString(idxMime);
+                    String val = dc.getString(idxVal);
+                    if (val == null) val = "";
+                    if (ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!namesByRaw.containsKey(rid) || namesByRaw.get(rid).isEmpty()) {
+                            namesByRaw.put(rid, val.trim());
+                        }
+                    } else if (ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!phonesByRaw.containsKey(rid) || phonesByRaw.get(rid).isEmpty()) {
+                            phonesByRaw.put(rid, val.trim());
+                        }
+                    }
+                }
+            }
+        }
+
+        List<String[]> toInsert = new ArrayList<>();
+        for (Long rid : waRawIds) {
+            String rawPhone = phonesByRaw.getOrDefault(rid, "");
+            String norm = normalizePhone(rawPhone);
+            if (norm.isEmpty() || knownPhones.contains(norm)) continue;
+            knownPhones.add(norm);
+            String name = namesByRaw.getOrDefault(rid, "");
+            toInsert.add(new String[]{name, rawPhone.isEmpty() ? norm : rawPhone});
+        }
+        if (toInsert.isEmpty()) return 0;
+
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        int imported = 0;
+        for (int i = 0; i < toInsert.size(); i++) {
+            String name = toInsert.get(i)[0];
+            String phone = toInsert.get(i)[1];
+            int rawIdx = ops.size();
+            ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                    .build());
+            if (!name.isEmpty()) {
+                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIdx)
+                        .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, name)
+                        .build());
+            }
+            ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIdx)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                    .build());
+
+            if (ops.size() >= 300 || i == toInsert.size() - 1) {
+                try {
+                    cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                } catch (Exception ignored) {
+                }
+                ops.clear();
+                imported = i + 1;
+                if (listener != null) listener.onProgress(imported, toInsert.size());
+            }
+        }
+        return imported;
+    }
+
     public String markPastedNumber(String rawPhone, List<ContactItem> allContacts, String category) throws Exception {
         String norm = normalizePhone(rawPhone);
         if (norm.isEmpty()) {
