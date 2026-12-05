@@ -36,6 +36,7 @@ public class OneDriveManager {
     private static final String KEY_VERIFIER = "pkce_verifier";
     private static final String LOGS_FILE = "onedrive_logs.json";
 
+    private static final String DEFAULT_CLIENT_ID = "2566d359-add1-44a8-a860-20cd28ae48de";
     public static final String REDIRECT_URI = "contactseries://auth";
     private static final String AUTH_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
     private static final String TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
@@ -51,7 +52,8 @@ public class OneDriveManager {
     }
 
     public String getClientId() {
-        return prefs.getString(KEY_CLIENT_ID, "");
+        String saved = prefs.getString(KEY_CLIENT_ID, "");
+        return saved.isEmpty() ? DEFAULT_CLIENT_ID : saved;
     }
 
     public void setClientId(String clientId) {
