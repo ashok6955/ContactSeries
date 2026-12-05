@@ -38,10 +38,13 @@ public class OneDriveManager {
 
     private static final String DEFAULT_CLIENT_ID = "2566d359-add1-44a8-a860-20cd28ae48de";
     public static final String REDIRECT_URI = "contactseries://auth";
-    private static final String AUTH_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
-    private static final String TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
-    private static final String GRAPH_UPLOAD_URL =
-            "https://graph.microsoft.com/v1.0/me/drive/root:/ContactSeries_Backup/ContactSeries_Permanent_Backup.json:/content";
+    private static final String AUTH_URL = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize";
+    private static final String TOKEN_URL = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+
+    private static String getDeviceBackupUrl() {
+        String model = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL.replaceAll("[^a-zA-Z0-9_-]", "_");
+        return "https://graph.microsoft.com/v1.0/me/drive/root:/ContactSeries_Backup/Backup_" + model + ".json:/content";
+    }
 
     private final Context context;
     private final SharedPreferences prefs;
@@ -168,7 +171,7 @@ public class OneDriveManager {
 
     public void uploadBackup(byte[] jsonBytes, int count) throws Exception {
         String token = getValidAccessToken();
-        HttpURLConnection conn = (HttpURLConnection) new URL(GRAPH_UPLOAD_URL).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) new URL(getDeviceBackupUrl()).openConnection();
         conn.setRequestMethod("PUT");
         conn.setRequestProperty("Authorization", "Bearer " + token);
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
@@ -187,7 +190,7 @@ public class OneDriveManager {
 
     public String downloadBackup() throws Exception {
         String token = getValidAccessToken();
-        HttpURLConnection conn = (HttpURLConnection) new URL(GRAPH_UPLOAD_URL).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) new URL(getDeviceBackupUrl()).openConnection();
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Authorization", "Bearer " + token);
         int code = conn.getResponseCode();
