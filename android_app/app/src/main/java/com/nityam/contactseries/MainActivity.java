@@ -818,15 +818,20 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         };
 
         Runnable refreshCategoryList = () -> {
-            List<ContactRepository.HistoryEntry> filtered = new ArrayList<>();
-            for (ContactRepository.HistoryEntry he : repo.loadHistory()) {
-                if (activeCategory[0].equals(he.category)) {
-                    filtered.add(he);
+            final String targetCat = activeCategory[0];
+            executor.execute(() -> {
+                List<ContactRepository.HistoryEntry> filtered = new ArrayList<>();
+                for (ContactRepository.HistoryEntry he : repo.loadHistory()) {
+                    if (targetCat.equals(he.category)) {
+                        filtered.add(he);
+                    }
                 }
-            }
-            tvHistEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
-            histAdapterHolder[0].setItems(filtered);
-            btnUndoSel.setText("↩️ Undo Selected (0)");
+                runOnUiThread(() -> {
+                    tvHistEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+                    histAdapterHolder[0].setItems(filtered);
+                    btnUndoSel.setText("↩️ Undo Selected (0)");
+                });
+            });
         };
 
         Runnable showHome = () -> {

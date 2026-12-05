@@ -83,6 +83,10 @@ public class ContactRepository {
     private final Context context;
     private final SharedPreferences prefs;
     private final OneDriveManager oneDrive;
+    private final Object syncLock = new Object();
+    private final Object historyLock = new Object();
+    private final Object fbLogLock = new Object();
+    private final Object transferLogLock = new Object();
 
     public interface ProgressListener {
         void onProgress(int done, int total);
@@ -876,18 +880,20 @@ public class ContactRepository {
         return new File(context.getFilesDir(), HISTORY_FILE);
     }
 
-    public synchronized List<HistoryEntry> loadHistory() {
-        List<HistoryEntry> list = new ArrayList<>();
-        File file = getInternalHistoryFile();
-        if (!file.exists()) return list;
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) sb.append(line);
-            return parseHistoryJson(sb.toString());
-        } catch (Exception ignored) {
+    public List<HistoryEntry> loadHistory() {
+        synchronized (historyLock) {
+            List<HistoryEntry> list = new ArrayList<>();
+            File file = getInternalHistoryFile();
+            if (!file.exists()) return list;
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                return parseHistoryJson(sb.toString());
+            } catch (Exception ignored) {
+            }
+            return list;
         }
-        return list;
     }
 
     private List<HistoryEntry> parseHistoryJson(String json) throws Exception {
@@ -980,32 +986,36 @@ public class ContactRepository {
         return currentHist.size();
     }
 
-    public synchronized void appendFirebaseLog(String entry) {
-        List<String> logs = loadFirebaseLogs();
-        logs.add(0, entry);
-        if (logs.size() > 100) logs = logs.subList(0, 100);
-        JSONArray arr = new JSONArray(logs);
-        try (FileOutputStream fos = new FileOutputStream(new File(context.getFilesDir(), FIREBASE_LOGS_FILE))) {
-            fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
+    public void appendFirebaseLog(String entry) {
+        synchronized (fbLogLock) {
+            List<String> logs = loadFirebaseLogs();
+            logs.add(0, entry);
+            if (logs.size() > 100) logs = logs.subList(0, 100);
+            JSONArray arr = new JSONArray(logs);
+            try (FileOutputStream fos = new FileOutputStream(new File(context.getFilesDir(), FIREBASE_LOGS_FILE))) {
+                fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+            } catch (Exception ignored) {
+            }
         }
     }
 
-    public synchronized List<String> loadFirebaseLogs() {
-        List<String> list = new ArrayList<>();
-        File file = new File(context.getFilesDir(), FIREBASE_LOGS_FILE);
-        if (!file.exists()) return list;
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) sb.append(line);
-            JSONArray arr = new JSONArray(sb.toString());
-            for (int i = 0; i < arr.length(); i++) {
-                list.add(arr.getString(i));
+    public List<String> loadFirebaseLogs() {
+        synchronized (fbLogLock) {
+            List<String> list = new ArrayList<>();
+            File file = new File(context.getFilesDir(), FIREBASE_LOGS_FILE);
+            if (!file.exists()) return list;
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                JSONArray arr = new JSONArray(sb.toString());
+                for (int i = 0; i < arr.length(); i++) {
+                    list.add(arr.getString(i));
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
+            return list;
         }
-        return list;
     }
 
     public int restoreFromFirebase(String rawUrl) throws Exception {
@@ -1033,97 +1043,105 @@ public class ContactRepository {
         return imported.size();
     }
 
-    private synchronized void appendHistory(List<HistoryEntry> entries) {
+    private void appendHistory(List<HistoryEntry> entries) {
         if (entries == null || entries.isEmpty()) return;
-        List<HistoryEntry> existing = loadHistory();
-        List<HistoryEntry> combined = new ArrayList<>(entries.size() + existing.size());
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            combined.add(entries.get(i));
+        synchronized (historyLock) {
+            List<HistoryEntry> existing = loadHistory();
+            List<HistoryEntry> combined = new ArrayList<>(entries.size() + existing.size());
+            for (int i = entries.size() - 1; i >= 0; i--) {
+                combined.add(entries.get(i));
+            }
+            combined.addAll(existing);
+            saveHistoryList(combined);
         }
-        combined.addAll(existing);
-        saveHistoryList(combined);
     }
 
-    private synchronized void saveHistoryList(List<HistoryEntry> list) {
-        JSONArray arr = new JSONArray();
-        for (HistoryEntry he : list) {
-            try {
-                JSONObject o = new JSONObject();
-                o.put("rawContactId", he.rawContactId);
-                o.put("contactId", he.contactId);
-                o.put("oldName", he.oldName);
-                o.put("newName", he.newName);
-                o.put("phone", he.phone);
-                o.put("time", he.time);
-                o.put("category", he.category == null ? CAT_SERIES : he.category);
-                arr.put(o);
+    private void saveHistoryList(List<HistoryEntry> list) {
+        synchronized (historyLock) {
+            JSONArray arr = new JSONArray();
+            for (HistoryEntry he : list) {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("rawContactId", he.rawContactId);
+                    o.put("contactId", he.contactId);
+                    o.put("oldName", he.oldName);
+                    o.put("newName", he.newName);
+                    o.put("phone", he.phone);
+                    o.put("time", he.time);
+                    o.put("category", he.category == null ? CAT_SERIES : he.category);
+                    arr.put(o);
+                } catch (Exception ignored) {
+                }
+            }
+            String payload = arr.toString();
+            byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+
+            try (FileOutputStream fos = new FileOutputStream(getInternalHistoryFile())) {
+                fos.write(bytes);
+            } catch (Exception ignored) {
+            }
+
+            // Mirror permanently to Downloads/ContactSeries_Backup/
+            savePermanentDownloadsCopy(bytes);
+
+            // Background auto-sync to Firebase if configured
+            final String fbUrl = getFirebaseUrl();
+            if (!fbUrl.isEmpty()) {
+                new Thread(() -> {
+                    try {
+                        syncToFirebase(fbUrl);
+                    } catch (Exception e) {
+                        String ts = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
+                        appendFirebaseLog(ts + "  •  ❌ Error: " + e.getMessage());
+                    }
+                }).start();
+            }
+
+            // Background auto-sync to OneDrive if connected
+            if (oneDrive.isConnected()) {
+                final int cnt = list.size();
+                final byte[] dataCopy = bytes;
+                new Thread(() -> {
+                    try {
+                        oneDrive.uploadBackup(dataCopy, cnt);
+                    } catch (Exception e) {
+                        oneDrive.logError(e.getMessage());
+                    }
+                }).start();
+            }
+        }
+    }
+
+    public void appendTransferLog(String entry) {
+        synchronized (transferLogLock) {
+            List<String> logs = loadTransferLogs();
+            logs.add(0, entry);
+            if (logs.size() > 300) logs = logs.subList(0, 300);
+            JSONArray arr = new JSONArray(logs);
+            try (FileOutputStream fos = new FileOutputStream(new File(context.getFilesDir(), TRANSFER_LOGS_FILE))) {
+                fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
             } catch (Exception ignored) {
             }
         }
-        String payload = arr.toString();
-        byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
-
-        try (FileOutputStream fos = new FileOutputStream(getInternalHistoryFile())) {
-            fos.write(bytes);
-        } catch (Exception ignored) {
-        }
-
-        // Mirror permanently to Downloads/ContactSeries_Backup/
-        savePermanentDownloadsCopy(bytes);
-
-        // Background auto-sync to Firebase if configured
-        final String fbUrl = getFirebaseUrl();
-        if (!fbUrl.isEmpty()) {
-            new Thread(() -> {
-                try {
-                    syncToFirebase(fbUrl);
-                } catch (Exception e) {
-                    String ts = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
-                    appendFirebaseLog(ts + "  •  ❌ Error: " + e.getMessage());
-                }
-            }).start();
-        }
-
-        // Background auto-sync to OneDrive if connected
-        if (oneDrive.isConnected()) {
-            final int cnt = list.size();
-            final byte[] dataCopy = bytes;
-            new Thread(() -> {
-                try {
-                    oneDrive.uploadBackup(dataCopy, cnt);
-                } catch (Exception e) {
-                    oneDrive.logError(e.getMessage());
-                }
-            }).start();
-        }
     }
 
-    public synchronized void appendTransferLog(String entry) {
-        List<String> logs = loadTransferLogs();
-        logs.add(0, entry);
-        if (logs.size() > 300) logs = logs.subList(0, 300);
-        JSONArray arr = new JSONArray(logs);
-        try (FileOutputStream fos = new FileOutputStream(new File(context.getFilesDir(), TRANSFER_LOGS_FILE))) {
-            fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
-        }
-    }
-
-    public synchronized List<String> loadTransferLogs() {
-        List<String> list = new ArrayList<>();
-        File file = new File(context.getFilesDir(), TRANSFER_LOGS_FILE);
-        if (!file.exists()) return list;
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) sb.append(line);
-            JSONArray arr = new JSONArray(sb.toString());
-            for (int i = 0; i < arr.length(); i++) {
-                list.add(arr.getString(i));
+    public List<String> loadTransferLogs() {
+        synchronized (transferLogLock) {
+            List<String> list = new ArrayList<>();
+            File file = new File(context.getFilesDir(), TRANSFER_LOGS_FILE);
+            if (!file.exists()) return list;
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                JSONArray arr = new JSONArray(sb.toString());
+                for (int i = 0; i < arr.length(); i++) {
+                    list.add(arr.getString(i));
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
+            return list;
         }
-        return list;
     }
 
     public static class SyncResult {
@@ -1158,11 +1176,12 @@ public class ContactRepository {
         void onStage(String message);
     }
 
-    public synchronized SyncResult autoFourPhoneSync(List<ContactItem> allContacts) throws Exception {
+    public SyncResult autoFourPhoneSync(List<ContactItem> allContacts) throws Exception {
         return autoFourPhoneSync(allContacts, null);
     }
 
-    public synchronized SyncResult autoFourPhoneSync(List<ContactItem> allContacts, SyncProgressListener syncListener) throws Exception {
+    public SyncResult autoFourPhoneSync(List<ContactItem> allContacts, SyncProgressListener syncListener) throws Exception {
+        synchronized (syncLock) {
         SyncResult res = new SyncResult();
         String fbUrl = getFirebaseUrl();
         if (fbUrl.isEmpty()) return res;
@@ -1389,6 +1408,7 @@ public class ContactRepository {
             appendTransferLog(batchTransferLogs.get(i));
         }
         return res;
+        }
     }
 
     public void pushEditsToSharedMasterAsync(List<HistoryEntry> entries) {
