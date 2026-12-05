@@ -58,6 +58,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     private String activeMode = ContactRepository.CAT_SERIES;
     private String pendingLookupPhone = "";
     private long pendingLookupContactId = -1;
+    private long pendingLookupRawId = -1;
     private Dialog activeSettingsDialog = null;
 
     @Override
@@ -154,6 +155,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     private void extractIncomingTarget(Intent intent) {
         pendingLookupPhone = "";
         pendingLookupContactId = -1;
+        pendingLookupRawId = -1;
         if (intent == null) return;
         Uri data = intent.getData();
         if (data == null) return;
@@ -162,7 +164,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             executor.execute(() -> {
                 try {
                     repo.getOneDrive().handleAuthRedirect(data);
-                    int cnt = repo.syncToOneDriveNow();
+                    int cnt = repo.syncToOneDriveNow(allContacts);
                     runOnUiThread(() -> {
                         Toast.makeText(this, "✅ OneDrive जुड़ गया और " + cnt + " कॉन्टैक्ट्स का बैकअप अपलोड हो गया!", Toast.LENGTH_LONG).show();
                         if (activeSettingsDialog != null && activeSettingsDialog.isShowing()) {
@@ -183,16 +185,38 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             return;
         }
         if ("content".equalsIgnoreCase(data.getScheme())) {
-            try (Cursor c = getContentResolver().query(data, new String[]{ContactsContract.Contacts._ID}, null, null, null)) {
-                if (c != null && c.moveToFirst()) {
-                    pendingLookupContactId = c.getLong(0);
+            String uriStr = data.toString();
+            if (uriStr.contains("/raw_contacts")) {
+                try (Cursor c = getContentResolver().query(data,
+                        new String[]{ContactsContract.RawContacts._ID, ContactsContract.RawContacts.CONTACT_ID},
+                        null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        pendingLookupRawId = c.getLong(0);
+                        pendingLookupContactId = c.getLong(1);
+                    }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
+            } else {
+                try (Cursor c = getContentResolver().query(data,
+                        new String[]{ContactsContract.Contacts._ID}, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        pendingLookupContactId = c.getLong(0);
+                    }
+                } catch (Exception ignored) {
+                }
             }
-            if (pendingLookupContactId <= 0) {
-                try {
-                    String last = data.getLastPathSegment();
-                    if (last != null) pendingLookupContactId = Long.parseLong(last);
+
+            // Also fetch phone number for that contactId as fallback
+            if (pendingLookupContactId > 0) {
+                try (Cursor pc = getContentResolver().query(
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER},
+                        ContactsContract.CommonDataKinds.Phone.CONTACT_ID + "=?",
+                        new String[]{String.valueOf(pendingLookupContactId)},
+                        null)) {
+                    if (pc != null && pc.moveToFirst()) {
+                        pendingLookupPhone = ContactRepository.normalizePhone(pc.getString(0));
+                    }
                 } catch (Exception ignored) {
                 }
             }
@@ -200,27 +224,44 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     }
 
     private void focusIncomingContact() {
-        if (pendingLookupContactId > 0) {
+        ContactItem matched = null;
+        if (pendingLookupRawId > 0) {
             for (ContactItem item : allContacts) {
-                if (item.contactId == pendingLookupContactId) {
-                    if (!item.phoneNorm.isEmpty()) {
-                        etSearch.setText(item.phoneNorm);
-                        etFraudPhone.setText(item.phone);
-                    } else {
-                        etSearch.setText(item.displayName);
-                    }
-                    tvStatus.setVisibility(View.VISIBLE);
-                    tvStatus.setText("📲 WhatsApp से खुला: " + (item.displayName.isEmpty() ? "(नाम खाली)" : item.displayName));
-                    pendingLookupContactId = -1;
-                    return;
-                }
+                if (item.primaryRawId == pendingLookupRawId) { matched = item; break; }
             }
         }
+        if (matched == null && pendingLookupContactId > 0) {
+            for (ContactItem item : allContacts) {
+                if (item.contactId == pendingLookupContactId) { matched = item; break; }
+            }
+        }
+        if (matched == null && !pendingLookupPhone.isEmpty()) {
+            for (ContactItem item : allContacts) {
+                if (pendingLookupPhone.equals(item.phoneNorm)) { matched = item; break; }
+            }
+        }
+
+        if (matched != null) {
+            if (!matched.phoneNorm.isEmpty()) {
+                etSearch.setText(matched.phoneNorm);
+                etFraudPhone.setText(matched.phone);
+            } else {
+                etSearch.setText(matched.displayName);
+            }
+            String disp = matched.displayName.isEmpty() ? "(नाम खाली)" : matched.displayName;
+            tvStatus.setVisibility(View.VISIBLE);
+            tvStatus.setText("📲 WhatsApp से खुला: " + disp + " (" + matched.phone + ")");
+            pendingLookupRawId = -1;
+            pendingLookupContactId = -1;
+            pendingLookupPhone = "";
+            return;
+        }
+
         if (!pendingLookupPhone.isEmpty()) {
             etSearch.setText(pendingLookupPhone);
             etFraudPhone.setText(pendingLookupPhone);
             tvStatus.setVisibility(View.VISIBLE);
-            tvStatus.setText("📲 नंबर खुला: " + pendingLookupPhone);
+            tvStatus.setText("📲 नया नंबर खुला: " + pendingLookupPhone);
             pendingLookupPhone = "";
         }
     }
@@ -709,7 +750,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
         dialog.findViewById(R.id.btnOneDrivePush).setOnClickListener(v -> executor.execute(() -> {
             try {
-                int cnt = repo.syncToOneDriveNow();
+                int cnt = repo.syncToOneDriveNow(allContacts);
                 runOnUiThread(() -> {
                     Toast.makeText(this, "☁️ " + cnt + " कॉन्टैक्ट्स OneDrive पर सेव हो गए!", Toast.LENGTH_LONG).show();
                     refreshHomeCounts.run();

@@ -920,7 +920,7 @@ public class ContactRepository {
         }
     }
 
-    public int syncToOneDriveNow() throws Exception {
+    public int syncToOneDriveNow(List<ContactItem> allContacts) throws Exception {
         List<HistoryEntry> list = loadHistory();
         File f = getInternalHistoryFile();
         byte[] bytes = "[]".getBytes(StandardCharsets.UTF_8);
@@ -932,6 +932,23 @@ public class ContactRepository {
             }
         }
         oneDrive.uploadBackup(bytes, list.size());
+
+        // Also upload full contacts snapshot (name + phone) so even unedited phones are 100% backed up
+        if (allContacts != null && !allContacts.isEmpty()) {
+            JSONArray snap = new JSONArray();
+            for (ContactItem c : allContacts) {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("name", c.displayName);
+                    o.put("phone", c.phone);
+                    o.put("account", c.accountInfo);
+                    snap.put(o);
+                } catch (Exception ignored) {
+                }
+            }
+            oneDrive.uploadFullSnapshot(snap.toString().getBytes(StandardCharsets.UTF_8), allContacts.size());
+            return allContacts.size();
+        }
         return list.size();
     }
 

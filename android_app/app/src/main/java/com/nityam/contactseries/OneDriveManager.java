@@ -46,6 +46,31 @@ public class OneDriveManager {
         return "https://graph.microsoft.com/v1.0/me/drive/root:/ContactSeries_Backup/Backup_" + model + ".json:/content";
     }
 
+    private static String getDeviceSnapshotUrl() {
+        String model = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL.replaceAll("[^a-zA-Z0-9_-]", "_");
+        return "https://graph.microsoft.com/v1.0/me/drive/root:/ContactSeries_Backup/Full_Snapshot_" + model + ".json:/content";
+    }
+
+    public void uploadFullSnapshot(byte[] jsonBytes, int totalContacts) throws Exception {
+        String token = getValidAccessToken();
+        HttpURLConnection conn = (HttpURLConnection) new URL(getDeviceSnapshotUrl()).openConnection();
+        conn.setRequestMethod("PUT");
+        conn.setRequestProperty("Authorization", "Bearer " + token);
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        conn.setDoOutput(true);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(jsonBytes);
+        }
+        int code = conn.getResponseCode();
+        conn.disconnect();
+        if (code < 200 || code >= 300) {
+            throw new RuntimeException("Snapshot HTTP " + code);
+        }
+        String ts = new SimpleDateFormat("dd/MM/yyyy hh:mm:ss a", Locale.getDefault()).format(new Date());
+        String model = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL.replaceAll("[^a-zA-Z0-9_-]", "_");
+        appendLog("📅 " + ts + "\n📸 पूरा फोन बैकअप: " + totalContacts + " कॉन्टैक्ट्स\n📁 ContactSeries_Backup/Full_Snapshot_" + model + ".json");
+    }
+
     private final Context context;
     private final SharedPreferences prefs;
 
