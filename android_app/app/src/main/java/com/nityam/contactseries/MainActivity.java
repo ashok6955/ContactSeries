@@ -21,6 +21,9 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -47,6 +50,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        applySafeAreaPadding(findViewById(R.id.rootMain), 12);
 
         repo = new ContactRepository(this);
         tvStats = findViewById(R.id.tvStats);
@@ -196,6 +200,23 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         executeUpdate(Collections.singletonList(item), false);
     }
 
+    private void applySafeAreaPadding(View view, int baseDp) {
+        if (view == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        int basePx = Math.round(baseDp * density);
+        ViewCompat.setOnApplyWindowInsetsListener(view, (v, insets) -> {
+            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(
+                    basePx + sys.left,
+                    basePx + sys.top,
+                    basePx + sys.right,
+                    basePx + sys.bottom
+            );
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(view);
+    }
+
     private void showHistoryDialog() {
         List<ContactRepository.HistoryEntry> allHistory = repo.loadHistory();
         if (allHistory.isEmpty()) {
@@ -203,38 +224,44 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             return;
         }
 
-        Dialog dialog = new Dialog(this);
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(R.layout.dialog_history);
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-        }
+        applySafeAreaPadding(dialog.findViewById(R.id.rootHistory), 14);
 
         Button btnClose = dialog.findViewById(R.id.btnHistClose);
-        Button btnCatAll = dialog.findViewById(R.id.btnCatAll);
-        Button btnCatSeries = dialog.findViewById(R.id.btnCatSeries);
+        Button btnCatNormal = dialog.findViewById(R.id.btnCatNormal);
         Button btnCatFraud = dialog.findViewById(R.id.btnCatFraud);
         Button btnSelectAll = dialog.findViewById(R.id.btnHistSelectAll);
         Button btnUndoSel = dialog.findViewById(R.id.btnHistUndoSel);
         Button btnUndoAll = dialog.findViewById(R.id.btnHistUndoAll);
+        TextView tvHistEmpty = dialog.findViewById(R.id.tvHistEmpty);
         RecyclerView rvHist = dialog.findViewById(R.id.rvHistory);
         rvHist.setLayoutManager(new LinearLayoutManager(this));
 
-        final String[] currentCat = {"ALL"};
+        final String[] currentCat = {"SERIES"};
         final HistoryAdapter[] histAdapterHolder = new HistoryAdapter[1];
 
         Runnable refreshButtonsAndList = () -> {
-            btnCatAll.setBackgroundTintList(ColorStateList.valueOf("ALL".equals(currentCat[0]) ? 0xFF0284C7 : 0xFF334155));
-            btnCatSeries.setBackgroundTintList(ColorStateList.valueOf("SERIES".equals(currentCat[0]) ? 0xFF0284C7 : 0xFF334155));
-            btnCatFraud.setBackgroundTintList(ColorStateList.valueOf("FRAUD".equals(currentCat[0]) ? 0xFFDC2626 : 0xFF334155));
+            boolean isNormal = "SERIES".equals(currentCat[0]);
+            btnCatNormal.setBackgroundTintList(ColorStateList.valueOf(isNormal ? 0xFF16A34A : 0xFF334155));
+            btnCatNormal.setTextColor(isNormal ? 0xFFFFFFFF : 0xFF94A3B8);
+            btnCatFraud.setBackgroundTintList(ColorStateList.valueOf(!isNormal ? 0xFFDC2626 : 0xFF334155));
+            btnCatFraud.setTextColor(!isNormal ? 0xFFFFFFFF : 0xFFF87171);
 
             List<ContactRepository.HistoryEntry> latest = repo.loadHistory();
+            int normalCount = 0;
+            int fraudCount = 0;
             List<ContactRepository.HistoryEntry> filtered = new ArrayList<>();
             for (ContactRepository.HistoryEntry he : latest) {
-                if ("ALL".equals(currentCat[0]) || currentCat[0].equals(he.category)) {
+                if ("FRAUD".equals(he.category)) fraudCount++; else normalCount++;
+                if (currentCat[0].equals(he.category)) {
                     filtered.add(he);
                 }
             }
+            btnCatNormal.setText("✅ Normal (" + normalCount + ")");
+            btnCatFraud.setText("🚫 Fraud (" + fraudCount + ")");
+            tvHistEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
             histAdapterHolder[0].setItems(filtered);
             btnUndoSel.setText("↩️ Undo Selected (0)");
         };
@@ -258,8 +285,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         refreshButtonsAndList.run();
 
         btnClose.setOnClickListener(v -> dialog.dismiss());
-        btnCatAll.setOnClickListener(v -> { currentCat[0] = "ALL"; refreshButtonsAndList.run(); });
-        btnCatSeries.setOnClickListener(v -> { currentCat[0] = "SERIES"; refreshButtonsAndList.run(); });
+        btnCatNormal.setOnClickListener(v -> { currentCat[0] = "SERIES"; refreshButtonsAndList.run(); });
         btnCatFraud.setOnClickListener(v -> { currentCat[0] = "FRAUD"; refreshButtonsAndList.run(); });
 
         btnSelectAll.setOnClickListener(v -> {

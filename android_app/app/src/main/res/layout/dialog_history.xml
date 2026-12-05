@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootHistory"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0F172A"
@@ -17,7 +18,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="⚙️ Settings • History &amp; Backup"
+            android:text="⚙️ Settings • History &amp; Undo"
             android:textColor="#F1F5F9"
             android:textSize="17sp"
             android:textStyle="bold" />
@@ -33,7 +34,7 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Category Filter Tabs -->
+    <!-- 2 Clean Categories: Normal Customer | Fraud Customer -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -41,39 +42,29 @@
         android:orientation="horizontal">
 
         <Button
-            android:id="@+id/btnCatAll"
+            android:id="@+id/btnCatNormal"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:backgroundTint="#0284C7"
-            android:text="सभी"
+            android:backgroundTint="#16A34A"
+            android:text="✅ Normal Customer"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnCatSeries"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="6dp"
-            android:layout_weight="1"
-            android:backgroundTint="#334155"
-            android:text="S-Series"
-            android:textAllCaps="false"
-            android:textColor="#F1F5F9"
-            android:textSize="12sp" />
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnCatFraud"
             android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="6dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:backgroundTint="#334155"
-            android:text="🚫 Fraud CTM"
+            android:text="🚫 Fraud Customer"
             android:textAllCaps="false"
             android:textColor="#F87171"
-            android:textSize="12sp" />
+            android:textSize="13sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- Select All & Undo Actions -->
@@ -118,6 +109,17 @@
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvHistEmpty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:gravity="center"
+        android:text="इस कैटेगरी में अभी कोई कॉन्टैक्ट नहीं है।"
+        android:textColor="#94A3B8"
+        android:textSize="14sp"
+        android:visibility="gone" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvHistory"
