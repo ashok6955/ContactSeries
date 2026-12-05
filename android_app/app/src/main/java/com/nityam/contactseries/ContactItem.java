@@ -5,6 +5,7 @@ import java.util.List;
 
 public class ContactItem {
     public final long contactId;
+    public final long primaryRawId;
     public final List<Long> rawContactIds = new ArrayList<>();
     public String displayName;
     public String previousName = "";
@@ -12,10 +13,11 @@ public class ContactItem {
     public final String phoneNorm;
     public boolean selected;
 
-    public ContactItem(long contactId, List<Long> rawIds, String displayName, String phone, String phoneNorm) {
+    public ContactItem(long contactId, long primaryRawId, String displayName, String phone, String phoneNorm) {
         this.contactId = contactId;
-        if (rawIds != null) {
-            this.rawContactIds.addAll(rawIds);
+        this.primaryRawId = primaryRawId;
+        if (primaryRawId > 0) {
+            this.rawContactIds.add(primaryRawId);
         }
         this.displayName = displayName == null ? "" : displayName;
         this.phone = phone == null ? "" : phone;

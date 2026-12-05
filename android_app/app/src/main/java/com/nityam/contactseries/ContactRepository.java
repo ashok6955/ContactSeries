@@ -53,6 +53,7 @@ public class ContactRepository {
     }
 
     public static class HistoryEntry {
+        public long rawContactId;
         public long contactId;
         public String oldName;
         public String newName;
@@ -66,7 +67,6 @@ public class ContactRepository {
         this.context = context.getApplicationContext();
     }
 
-    /** Find smallest missing positive integer (1, 2, 3...) not in usedNumbers. */
     public static int nextAvailableNumber(Set<Integer> usedNumbers) {
         int n = 1;
         while (usedNumbers.contains(n)) {
@@ -120,12 +120,14 @@ public class ContactRepository {
         return digits;
     }
 
+    /**
+     * Load every individual writable/Google RawContact (matching Google Contacts count ~24,069,
+     * including duplicates and contacts without a phone number).
+     */
     public List<ContactItem> loadAllContacts() {
         ContentResolver cr = context.getContentResolver();
 
-        Map<Long, List<Long>> writableRawMap = new HashMap<>();
-        Map<Long, List<Long>> fallbackRawMap = new HashMap<>();
-
+        Map<Long, Long> rawToContact = new LinkedHashMap<>();
         try (Cursor rc = cr.query(
                 ContactsContract.RawContacts.CONTENT_URI,
                 new String[]{
@@ -135,24 +137,58 @@ public class ContactRepository {
                 },
                 ContactsContract.RawContacts.DELETED + "=0",
                 null,
-                null
+                ContactsContract.RawContacts._ID + " ASC"
         )) {
             if (rc != null) {
                 int idxRaw = rc.getColumnIndex(ContactsContract.RawContacts._ID);
                 int idxCid = rc.getColumnIndex(ContactsContract.RawContacts.CONTACT_ID);
                 int idxAcc = rc.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_TYPE);
                 while (rc.moveToNext()) {
-                    long cid = rc.getLong(idxCid);
-                    long rid = rc.getLong(idxRaw);
                     String accType = idxAcc >= 0 ? rc.getString(idxAcc) : null;
+                    if (accType != null && READ_ONLY_ACCOUNTS.contains(accType)) {
+                        continue;
+                    }
+                    long rid = rc.getLong(idxRaw);
+                    long cid = rc.getLong(idxCid);
+                    rawToContact.put(rid, cid);
+                }
+            }
+        }
 
-                    fallbackRawMap.computeIfAbsent(cid, k -> new ArrayList<>()).add(rid);
-                    if (accType == null || !READ_ONLY_ACCOUNTS.contains(accType)) {
-                        List<Long> list = writableRawMap.computeIfAbsent(cid, k -> new ArrayList<>());
-                        if ("com.google".equals(accType)) {
-                            list.add(0, rid);
-                        } else {
-                            list.add(rid);
+        Map<Long, String> namesByRaw = new HashMap<>();
+        Map<Long, String> phonesByRaw = new HashMap<>();
+
+        try (Cursor dc = cr.query(
+                ContactsContract.Data.CONTENT_URI,
+                new String[]{
+                        ContactsContract.Data.RAW_CONTACT_ID,
+                        ContactsContract.Data.MIMETYPE,
+                        ContactsContract.Data.DATA1
+                },
+                ContactsContract.Data.MIMETYPE + " IN (?, ?)",
+                new String[]{
+                        ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE,
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
+                },
+                null
+        )) {
+            if (dc != null) {
+                int idxRid = dc.getColumnIndex(ContactsContract.Data.RAW_CONTACT_ID);
+                int idxMime = dc.getColumnIndex(ContactsContract.Data.MIMETYPE);
+                int idxData1 = dc.getColumnIndex(ContactsContract.Data.DATA1);
+                while (dc.moveToNext()) {
+                    long rid = dc.getLong(idxRid);
+                    if (!rawToContact.containsKey(rid)) continue;
+                    String mime = dc.getString(idxMime);
+                    String val = dc.getString(idxData1);
+                    if (val == null) val = "";
+                    if (ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!namesByRaw.containsKey(rid) || namesByRaw.get(rid).isEmpty()) {
+                            namesByRaw.put(rid, val.trim());
+                        }
+                    } else if (ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!phonesByRaw.containsKey(rid) || phonesByRaw.get(rid).isEmpty()) {
+                            phonesByRaw.put(rid, val.trim());
                         }
                     }
                 }
@@ -161,47 +197,28 @@ public class ContactRepository {
 
         Map<Long, String> prevNameMap = new HashMap<>();
         for (HistoryEntry h : loadHistory()) {
-            if (!prevNameMap.containsKey(h.contactId) && h.oldName != null && !h.oldName.isEmpty()) {
-                prevNameMap.put(h.contactId, h.oldName);
+            long key = h.rawContactId > 0 ? h.rawContactId : h.contactId;
+            if (!prevNameMap.containsKey(key) && h.oldName != null && !h.oldName.isEmpty()) {
+                prevNameMap.put(key, h.oldName);
             }
         }
 
-        Map<Long, ContactItem> itemsMap = new LinkedHashMap<>();
-        try (Cursor c = cr.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                new String[]{
-                        ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
-                        ContactsContract.CommonDataKinds.Phone.NUMBER
-                },
-                null,
-                null,
-                ContactsContract.CommonDataKinds.Phone.CONTACT_ID + " ASC"
-        )) {
-            if (c != null) {
-                int idxCid = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID);
-                int idxName = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY);
-                int idxNum = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER);
-                while (c.moveToNext()) {
-                    long cid = c.getLong(idxCid);
-                    if (itemsMap.containsKey(cid)) continue;
-                    List<Long> rawIds = writableRawMap.get(cid);
-                    if (rawIds == null || rawIds.isEmpty()) {
-                        rawIds = fallbackRawMap.get(cid);
-                    }
-                    String name = c.getString(idxName);
-                    String num = c.getString(idxNum);
-                    ContactItem item = new ContactItem(cid, rawIds, name, num, normalizePhone(num));
-                    String prev = prevNameMap.get(cid);
-                    if (prev != null) {
-                        item.previousName = prev;
-                    }
-                    itemsMap.put(cid, item);
-                }
+        List<ContactItem> result = new ArrayList<>(rawToContact.size());
+        for (Map.Entry<Long, Long> e : rawToContact.entrySet()) {
+            long rid = e.getKey();
+            long cid = e.getValue();
+            String name = namesByRaw.getOrDefault(rid, "");
+            String phone = phonesByRaw.getOrDefault(rid, "");
+            ContactItem item = new ContactItem(cid, rid, name, phone, normalizePhone(phone));
+            String prev = prevNameMap.get(rid);
+            if (prev == null) prev = prevNameMap.get(cid);
+            if (prev != null) {
+                item.previousName = prev;
             }
+            result.add(item);
         }
 
-        return new ArrayList<>(itemsMap.values());
+        return result;
     }
 
     private boolean hasStructuredNameRow(long rawContactId) {
@@ -294,6 +311,7 @@ public class ContactRepository {
             item.selected = false;
 
             HistoryEntry he = new HistoryEntry();
+            he.rawContactId = item.primaryRawId;
             he.contactId = item.contactId;
             he.oldName = oldName;
             he.newName = newName;
@@ -350,6 +368,7 @@ public class ContactRepository {
             match.displayName = fraudName;
 
             HistoryEntry he = new HistoryEntry();
+            he.rawContactId = match.primaryRawId;
             he.contactId = match.contactId;
             he.oldName = oldName;
             he.newName = fraudName;
@@ -382,6 +401,7 @@ public class ContactRepository {
             cr.applyBatch(ContactsContract.AUTHORITY, ops);
 
             HistoryEntry he = new HistoryEntry();
+            he.rawContactId = -1;
             he.contactId = -1;
             he.oldName = "(नया नंबर)";
             he.newName = fraudName;
@@ -395,14 +415,16 @@ public class ContactRepository {
     }
 
     public int undoHistoryEntries(List<HistoryEntry> toUndo, List<ContactItem> allContacts, ProgressListener listener) throws Exception {
-        Map<Long, ContactItem> byId = new HashMap<>();
+        Map<Long, ContactItem> byRawId = new HashMap<>();
+        Map<Long, ContactItem> byContactId = new HashMap<>();
         for (ContactItem c : allContacts) {
-            byId.put(c.contactId, c);
+            if (c.primaryRawId > 0) byRawId.put(c.primaryRawId, c);
+            byContactId.put(c.contactId, c);
         }
 
         List<HistoryEntry> valid = new ArrayList<>();
         for (HistoryEntry he : toUndo) {
-            ContactItem target = byId.get(he.contactId);
+            ContactItem target = he.rawContactId > 0 ? byRawId.get(he.rawContactId) : byContactId.get(he.contactId);
             if (target != null && !target.rawContactIds.isEmpty() && he.oldName != null && !he.oldName.equals("(नया नंबर)")) {
                 valid.add(he);
             }
@@ -411,17 +433,17 @@ public class ContactRepository {
 
         ContentResolver cr = context.getContentResolver();
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
-        Set<Long> undoneContactIds = new HashSet<>();
+        Set<Long> undoneRawIds = new HashSet<>();
         int done = 0;
 
         for (int i = 0; i < valid.size(); i++) {
             HistoryEntry he = valid.get(i);
-            ContactItem target = byId.get(he.contactId);
+            ContactItem target = he.rawContactId > 0 ? byRawId.get(he.rawContactId) : byContactId.get(he.contactId);
             if (target != null) {
                 addUpdateNameOpsForContact(ops, target.rawContactIds, he.oldName);
                 target.displayName = he.oldName;
                 target.previousName = "";
-                undoneContactIds.add(he.contactId);
+                undoneRawIds.add(target.primaryRawId);
             }
             if (ops.size() >= 40 || i == valid.size() - 1) {
                 cr.applyBatch(ContactsContract.AUTHORITY, ops);
@@ -431,10 +453,9 @@ public class ContactRepository {
             }
         }
 
-        // Remove undone entries from active history
         List<HistoryEntry> remaining = new ArrayList<>();
         for (HistoryEntry he : loadHistory()) {
-            if (!undoneContactIds.contains(he.contactId)) {
+            if (!undoneRawIds.contains(he.rawContactId)) {
                 remaining.add(he);
             }
         }
@@ -454,6 +475,7 @@ public class ContactRepository {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 HistoryEntry he = new HistoryEntry();
+                he.rawContactId = o.optLong("rawContactId", -1);
                 he.contactId = o.optLong("contactId", -1);
                 he.oldName = o.optString("oldName", "");
                 he.newName = o.optString("newName", "");
@@ -483,6 +505,7 @@ public class ContactRepository {
         for (HistoryEntry he : list) {
             try {
                 JSONObject o = new JSONObject();
+                o.put("rawContactId", he.rawContactId);
                 o.put("contactId", he.contactId);
                 o.put("oldName", he.oldName);
                 o.put("newName", he.newName);
