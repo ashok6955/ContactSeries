@@ -13,6 +13,10 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.Window;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ProgressBar;
@@ -750,7 +754,8 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
         dialog.findViewById(R.id.btnOneDriveConnect).setOnClickListener(v -> {
             try {
-                repo.getOneDrive().startBrowserLogin(this, etOneDriveClientId.getText().toString());
+                String authUrl = repo.getOneDrive().buildAuthUrl(etOneDriveClientId.getText().toString());
+                openInAppOneDriveLogin(authUrl, dialog, refreshHomeCounts);
             } catch (Exception e) {
                 Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
             }
@@ -862,6 +867,57 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
         showHome.run();
         dialog.show();
+    }
+
+    private void openInAppOneDriveLogin(String authUrl, Dialog settingsDialog, Runnable refreshHomeCounts) {
+        Dialog webDialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        webDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        WebView wv = new WebView(this);
+        WebSettings ws = wv.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        applySafeAreaPadding(wv, 0);
+
+        wv.setWebViewClient(new WebViewClient() {
+            private boolean handled = false;
+
+            private boolean checkRedirect(Uri uri) {
+                if (uri != null && "contactseries".equalsIgnoreCase(uri.getScheme()) && "auth".equalsIgnoreCase(uri.getHost())) {
+                    if (handled) return true;
+                    handled = true;
+                    webDialog.dismiss();
+                    executor.execute(() -> {
+                        try {
+                            repo.getOneDrive().handleAuthRedirect(uri);
+                            int cnt = repo.syncToOneDriveNow(allContacts);
+                            runOnUiThread(() -> {
+                                Toast.makeText(MainActivity.this, "✅ OneDrive जुड़ गया (" + cnt + " कॉन्टैक्ट्स बैकअप)!", Toast.LENGTH_LONG).show();
+                                refreshHomeCounts.run();
+                            });
+                        } catch (Exception e) {
+                            repo.getOneDrive().logError(e.getMessage());
+                            runOnUiThread(() -> Toast.makeText(MainActivity.this, "OneDrive Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                        }
+                    });
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return checkRedirect(request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return checkRedirect(Uri.parse(url));
+            }
+        });
+
+        wv.loadUrl(authUrl);
+        webDialog.setContentView(wv);
+        webDialog.show();
     }
 
     private void confirmAndUndo(List<ContactRepository.HistoryEntry> list, Runnable refreshList, Runnable refreshCounts) {

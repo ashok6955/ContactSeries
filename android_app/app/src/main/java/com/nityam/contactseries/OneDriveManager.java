@@ -93,8 +93,8 @@ public class OneDriveManager {
                 || !prefs.getString(KEY_ACCESS_TOKEN, "").isEmpty();
     }
 
-    public void startBrowserLogin(Context activityContext, String clientId) throws Exception {
-        String cid = clientId == null ? "" : clientId.trim();
+    public String buildAuthUrl(String clientId) throws Exception {
+        String cid = (clientId == null || clientId.trim().isEmpty()) ? getClientId() : clientId.trim();
         if (cid.isEmpty()) {
             throw new IllegalArgumentException("पहले Microsoft App Client ID डालें");
         }
@@ -109,7 +109,7 @@ public class OneDriveManager {
         byte[] digest = md.digest(verifier.getBytes(StandardCharsets.US_ASCII));
         String challenge = Base64.encodeToString(digest, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
 
-        String url = AUTH_URL
+        return AUTH_URL
                 + "?client_id=" + URLEncoder.encode(cid, "UTF-8")
                 + "&response_type=code"
                 + "&redirect_uri=" + URLEncoder.encode(REDIRECT_URI, "UTF-8")
@@ -117,7 +117,10 @@ public class OneDriveManager {
                 + "&scope=" + URLEncoder.encode("Files.ReadWrite offline_access", "UTF-8")
                 + "&code_challenge=" + URLEncoder.encode(challenge, "UTF-8")
                 + "&code_challenge_method=S256";
+    }
 
+    public void startBrowserLogin(Context activityContext, String clientId) throws Exception {
+        String url = buildAuthUrl(clientId);
         Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
         activityContext.startActivity(browserIntent);
     }
