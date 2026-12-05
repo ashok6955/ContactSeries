@@ -490,7 +490,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         ProgressBar pbSettings = dialog.findViewById(R.id.pbSettingsProgress);
         TextView tvSettingsProgress = dialog.findViewById(R.id.tvSettingsProgress);
         etFirebaseUrl.setText(repo.getFirebaseUrl());
-        etFirebaseUrl.setVisibility(repo.getFirebaseUrl().isEmpty() ? View.VISIBLE : View.GONE);
+        etFirebaseUrl.setVisibility(View.GONE);
 
         TextView tvOneDriveStatus = dialog.findViewById(R.id.tvOneDriveStatus);
         EditText etOneDriveClientId = dialog.findViewById(R.id.etOneDriveClientId);

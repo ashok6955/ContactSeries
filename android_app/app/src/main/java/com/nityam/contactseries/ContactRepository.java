@@ -48,6 +48,7 @@ public class ContactRepository {
 
     private static final String PREFS = "contact_series_prefs";
     private static final String KEY_FIREBASE_URL = "firebase_db_url";
+    private static final String DEFAULT_FIREBASE_URL = "https://contactseries-5b6db-default-rtdb.firebaseio.com";
     private static final String KEY_LAST_OD_SYNC_COUNT = "last_od_sync_count";
     private static final String KEY_LAST_FB_SYNC_COUNT = "last_fb_sync_count";
     private static final String HISTORY_FILE = "edit_history.json";
@@ -111,7 +112,13 @@ public class ContactRepository {
     }
 
     public String getFirebaseUrl() {
-        return prefs.getString(KEY_FIREBASE_URL, "");
+        String saved = prefs.getString(KEY_FIREBASE_URL, "");
+        return saved.isEmpty() ? DEFAULT_FIREBASE_URL : saved;
+    }
+
+    private static String getDeviceTag() {
+        String model = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL.replaceAll("[^a-zA-Z0-9_-]", "_");
+        return model;
     }
 
     public void setFirebaseUrl(String url) {
@@ -753,7 +760,8 @@ public class ContactRepository {
         String baseUrl = (rawUrl == null || rawUrl.trim().isEmpty()) ? getFirebaseUrl() : rawUrl.trim();
         if (baseUrl.isEmpty()) throw new IllegalArgumentException("Firebase Database URL डालें");
         setFirebaseUrl(baseUrl);
-        String endpoint = getFirebaseUrl() + "/contact_series_backup.json";
+        String dev = getDeviceTag();
+        String endpoint = getFirebaseUrl() + "/devices/" + dev + "/contact_series_backup.json";
         List<HistoryEntry> currentHist = loadHistory();
 
         File f = getInternalHistoryFile();
@@ -784,7 +792,7 @@ public class ContactRepository {
         String ts = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
         String logMsg = ts + "  •  " + currentHist.size() + " कॉन्टैक्ट्स अपलोड हुए ✅";
         try {
-            String logEndpoint = getFirebaseUrl() + "/backup_logs.json";
+            String logEndpoint = getFirebaseUrl() + "/devices/" + dev + "/backup_logs.json";
             JSONObject logObj = new JSONObject();
             logObj.put("time", ts);
             logObj.put("count", currentHist.size());
@@ -836,7 +844,7 @@ public class ContactRepository {
         String baseUrl = (rawUrl == null || rawUrl.trim().isEmpty()) ? getFirebaseUrl() : rawUrl.trim();
         if (baseUrl.isEmpty()) throw new IllegalArgumentException("Firebase Database URL डालें");
         setFirebaseUrl(baseUrl);
-        String endpoint = getFirebaseUrl() + "/contact_series_backup.json";
+        String endpoint = getFirebaseUrl() + "/devices/" + getDeviceTag() + "/contact_series_backup.json";
 
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         conn.setRequestMethod("GET");
