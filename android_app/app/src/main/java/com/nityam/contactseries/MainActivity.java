@@ -732,6 +732,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         TextView tvBoxGroupTitle = dialog.findViewById(R.id.tvBoxGroupTitle);
         TextView tvBoxDeletedTitle = dialog.findViewById(R.id.tvBoxDeletedTitle);
         TextView tvBoxDeletedForeignTitle = dialog.findViewById(R.id.tvBoxDeletedForeignTitle);
+        TextView tvBoxDeletedNoPhoneTitle = dialog.findViewById(R.id.tvBoxDeletedNoPhoneTitle);
         TextView tvBoxDuplicatesTitle = dialog.findViewById(R.id.tvBoxDuplicatesTitle);
         TextView tvBoxTransferTitle = dialog.findViewById(R.id.tvBoxTransferTitle);
         TextView tvDupSummary = dialog.findViewById(R.id.tvDupSummary);
@@ -764,12 +765,13 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             tvBoxDuplicatesTitle.setText("🔁 Duplicate Numbers (गिनती हो रही है...)");
             final List<ContactItem> snap = new ArrayList<>(allContacts);
             executor.execute(() -> {
-                int nCnt = 0, fCnt = 0, gCnt = 0, dCnt = 0, dfCnt = 0;
+                int nCnt = 0, fCnt = 0, gCnt = 0, dCnt = 0, dfCnt = 0, dnpCnt = 0;
                 for (ContactRepository.HistoryEntry he : repo.loadHistory()) {
                     if (ContactRepository.CAT_FRAUD.equals(he.category)) fCnt++;
                     else if (ContactRepository.CAT_GROUP.equals(he.category)) gCnt++;
                     else if (ContactRepository.CAT_DELETED_DUP.equals(he.category)) dCnt++;
                     else if (ContactRepository.CAT_DELETED_FOREIGN.equals(he.category)) dfCnt++;
+                    else if (ContactRepository.CAT_DELETED_NO_PHONE.equals(he.category)) dnpCnt++;
                     else nCnt++;
                 }
                 List<ContactRepository.DuplicateGroup> dups = repo.getDuplicateGroups(snap);
@@ -780,13 +782,14 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 int trLogs = repo.loadTransferLogs().size();
                 boolean odConn = repo.getOneDrive().isConnected();
 
-                final int fn = nCnt, ff = fCnt, fg = gCnt, fd = dCnt, fdf = dfCnt, fdups = dups.size(), fextra = extraCopies;
+                final int fn = nCnt, ff = fCnt, fg = gCnt, fd = dCnt, fdf = dfCnt, fdnp = dnpCnt, fdups = dups.size(), fextra = extraCopies;
                 runOnUiThread(() -> {
                     tvBoxNormalTitle.setText("✅ Normal Customer (" + fn + ")");
                     tvBoxFraudTitle.setText("🚫 Fraud Customer (" + ff + ")");
                     tvBoxGroupTitle.setText("👥 Group Customer (" + fg + ")");
                     tvBoxDeletedTitle.setText("🗑️ Deleted Duplicates (" + fd + ")");
                     tvBoxDeletedForeignTitle.setText("🌍 हटाए गए विदेशी / छोटे नंबर (" + fdf + ")");
+                    tvBoxDeletedNoPhoneTitle.setText("📵 बिना नंबर वाले हटाए गए कॉन्टैक्ट (" + fdnp + ")");
                     tvBoxDuplicatesTitle.setText("🔁 Duplicate Numbers (" + fdups + " नंबर • " + fextra + " एक्स्ट्रा)");
                     tvBoxTransferTitle.setText("📲 4-Phone Transfer History (" + trLogs + ")");
                     btnFirebaseLogs.setText("🕒 Backup Upload History देखें (" + fbLogs + ")");
@@ -852,6 +855,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             else if (ContactRepository.CAT_GROUP.equals(activeCategory[0])) tvTitle.setText("👥 Group Customer");
             else if (ContactRepository.CAT_DELETED_DUP.equals(activeCategory[0])) tvTitle.setText("🗑️ Deleted Duplicates");
             else if (ContactRepository.CAT_DELETED_FOREIGN.equals(activeCategory[0])) tvTitle.setText("🌍 हटाए गए विदेशी / छोटे नंबर");
+            else if (ContactRepository.CAT_DELETED_NO_PHONE.equals(activeCategory[0])) tvTitle.setText("📵 बिना नंबर वाले हटाए गए कॉन्टैक्ट");
             else tvTitle.setText("✅ Normal Customer");
             refreshCategoryList.run();
         };
@@ -939,6 +943,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         dialog.findViewById(R.id.boxGroup).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_GROUP; openCategory.run(); });
         dialog.findViewById(R.id.boxDeletedDup).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_DELETED_DUP; openCategory.run(); });
         dialog.findViewById(R.id.boxDeletedForeign).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_DELETED_FOREIGN; openCategory.run(); });
+        dialog.findViewById(R.id.boxDeletedNoPhone).setOnClickListener(v -> { activeCategory[0] = ContactRepository.CAT_DELETED_NO_PHONE; openCategory.run(); });
 
         dialog.findViewById(R.id.btnCleanAllDup).setOnClickListener(v ->
                 new AlertDialog.Builder(this)
