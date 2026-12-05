@@ -54,6 +54,7 @@ public class ContactRepository {
     private static final String KEY_LAST_FB_SYNC_COUNT = "last_fb_sync_count";
     private static final String HISTORY_FILE = "edit_history.json";
     private static final String FIREBASE_LOGS_FILE = "firebase_backup_logs.json";
+    private static final String TRANSFER_LOGS_FILE = "transfer_logs.json";
     private static final String PUBLIC_BACKUP_NAME = "ContactSeries_Permanent_Backup.json";
 
     private static final Pattern S_PATTERN = Pattern.compile("^(?:Khata|खाता) (\\d+)$");
@@ -955,6 +956,34 @@ public class ContactRepository {
         }
     }
 
+    public synchronized void appendTransferLog(String entry) {
+        List<String> logs = loadTransferLogs();
+        logs.add(0, entry);
+        if (logs.size() > 300) logs = logs.subList(0, 300);
+        JSONArray arr = new JSONArray(logs);
+        try (FileOutputStream fos = new FileOutputStream(new File(context.getFilesDir(), TRANSFER_LOGS_FILE))) {
+            fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+    }
+
+    public synchronized List<String> loadTransferLogs() {
+        List<String> list = new ArrayList<>();
+        File file = new File(context.getFilesDir(), TRANSFER_LOGS_FILE);
+        if (!file.exists()) return list;
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            JSONArray arr = new JSONArray(sb.toString());
+            for (int i = 0; i < arr.length(); i++) {
+                list.add(arr.getString(i));
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
     public static class SyncResult {
         public int pushedToMaster;
         public int renamedLocally;
@@ -1039,6 +1068,7 @@ public class ContactRepository {
                 JSONObject obj = new JSONObject();
                 obj.put("name", localName);
                 obj.put("phone", local.phone);
+                obj.put("sourceDevice", getDeviceTag());
                 obj.put("updatedAt", nowMs);
                 patchPayload.put(phoneNorm, obj);
                 master.put(phoneNorm, obj);
@@ -1047,15 +1077,28 @@ public class ContactRepository {
         }
 
         if (patchPayload.length() > 0) {
-            HttpURLConnection patchConn = (HttpURLConnection) new URL(masterUrl).openConnection();
-            patchConn.setRequestMethod("PATCH");
-            patchConn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            patchConn.setDoOutput(true);
-            try (OutputStream os = patchConn.getOutputStream()) {
-                os.write(patchPayload.toString().getBytes(StandardCharsets.UTF_8));
+            // Send in chunks of 400 keys so huge 61K phones never timeout
+            JSONObject chunk = new JSONObject();
+            java.util.Iterator<String> pKeys = patchPayload.keys();
+            int countInChunk = 0;
+            while (pKeys.hasNext()) {
+                String k = pKeys.next();
+                chunk.put(k, patchPayload.get(k));
+                countInChunk++;
+                if (countInChunk >= 400 || !pKeys.hasNext()) {
+                    HttpURLConnection patchConn = (HttpURLConnection) new URL(masterUrl).openConnection();
+                    patchConn.setRequestMethod("PATCH");
+                    patchConn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                    patchConn.setDoOutput(true);
+                    try (OutputStream os = patchConn.getOutputStream()) {
+                        os.write(chunk.toString().getBytes(StandardCharsets.UTF_8));
+                    }
+                    patchConn.getResponseCode();
+                    patchConn.disconnect();
+                    chunk = new JSONObject();
+                    countInChunk = 0;
+                }
             }
-            patchConn.getResponseCode();
-            patchConn.disconnect();
         }
 
         // 3. Apply master updates & missing contacts to this phone (with Undo history!)
@@ -1064,6 +1107,7 @@ public class ContactRepository {
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
         List<HistoryEntry> newHistory = new ArrayList<>();
+        String myDevice = getDeviceTag();
 
         java.util.Iterator<String> keys = master.keys();
         while (keys.hasNext()) {
@@ -1072,6 +1116,7 @@ public class ContactRepository {
             if (obj == null) continue;
             String masterName = obj.optString("name", "").trim();
             String masterPhone = obj.optString("phone", phoneNorm).trim();
+            String srcDevice = obj.optString("sourceDevice", "Cloud");
             if (masterName.isEmpty()) continue;
 
             ContactItem local = localByPhone.get(phoneNorm);
@@ -1094,6 +1139,9 @@ public class ContactRepository {
                     he.category = detectCategoryFromName(masterName);
                     newHistory.add(he);
                     res.renamedLocally++;
+                    if (res.renamedLocally <= 150) {
+                        appendTransferLog(nowStr + " • " + srcDevice + " → " + myDevice + "\n" + masterName + " ← " + (localName.isEmpty() ? "(खाली)" : localName) + " (" + local.phone + ")");
+                    }
                 }
             } else {
                 // Missing on this phone -> create it with Undo record
@@ -1127,20 +1175,32 @@ public class ContactRepository {
                 he.category = detectCategoryFromName(masterName);
                 newHistory.add(he);
                 res.addedLocally++;
+                if (res.addedLocally <= 150) {
+                    appendTransferLog(nowStr + " • " + srcDevice + " → " + myDevice + "\n📲 नया जुड़ा: " + masterName + " (" + masterPhone + ")");
+                }
             }
 
             if (ops.size() >= 36) {
-                cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                try {
+                    cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                } catch (Exception ignored) {
+                }
                 ops.clear();
             }
         }
 
         if (!ops.isEmpty()) {
-            cr.applyBatch(ContactsContract.AUTHORITY, ops);
+            try {
+                cr.applyBatch(ContactsContract.AUTHORITY, ops);
+            } catch (Exception ignored) {
+            }
             ops.clear();
         }
         if (!newHistory.isEmpty()) {
             appendHistory(newHistory);
+        }
+        if (res.pushedToMaster > 0) {
+            appendTransferLog(nowStr + " • " + myDevice + " → Firebase\n☁️ " + res.pushedToMaster + " कॉन्टैक्ट्स भेजे गए");
         }
         return res;
     }
@@ -1159,6 +1219,7 @@ public class ContactRepository {
                     JSONObject obj = new JSONObject();
                     obj.put("name", he.newName.trim());
                     obj.put("phone", he.phone);
+                    obj.put("sourceDevice", getDeviceTag());
                     obj.put("updatedAt", nowMs);
                     patch.put(pNorm, obj);
                 }

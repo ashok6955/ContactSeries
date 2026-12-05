@@ -13,6 +13,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -53,6 +54,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     private ContactsAdapter adapter;
     private final List<ContactItem> allContacts = new ArrayList<>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService syncExecutor = Executors.newSingleThreadExecutor();
 
     private TextView tvStats, tvStatus;
     private EditText etSearch, etFraudPhone;
@@ -386,33 +388,49 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 focusIncomingContact();
             });
 
-            // Automatic 4-phone background sync via Firebase shared_master (only when not editing)
+            // Automatic 4-phone background sync via Firebase shared_master on dedicated syncExecutor
             if (!isUpdatingBatch) {
-                try {
-                    ContactRepository.SyncResult sr = repo.autoFourPhoneSync(new ArrayList<>(loaded));
-                    if ((sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
-                        List<ContactItem> refreshed = repo.loadAllContacts();
-                        String refStats = String.format(
-                                "कुल: %d | %s | %s | %s",
-                                refreshed.size(),
-                                repo.peekNextCode(refreshed, ContactRepository.CAT_SERIES),
-                                repo.peekNextCode(refreshed, ContactRepository.CAT_FRAUD),
-                                repo.peekNextCode(refreshed, ContactRepository.CAT_GROUP)
-                        );
-                        int refHist = repo.loadHistory().size();
+                syncExecutor.execute(() -> {
+                    if (isUpdatingBatch) return;
+                    runOnUiThread(() -> {
+                        tvStatus.setVisibility(View.VISIBLE);
+                        tvStatus.setText("🔄 4-Phone Sync: Firebase से मिलान चल रहा है...");
+                    });
+                    try {
+                        ContactRepository.SyncResult sr = repo.autoFourPhoneSync(new ArrayList<>(loaded));
+                        if ((sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
+                            List<ContactItem> refreshed = repo.loadAllContacts();
+                            String refStats = String.format(
+                                    "कुल: %d | %s | %s | %s",
+                                    refreshed.size(),
+                                    repo.peekNextCode(refreshed, ContactRepository.CAT_SERIES),
+                                    repo.peekNextCode(refreshed, ContactRepository.CAT_FRAUD),
+                                    repo.peekNextCode(refreshed, ContactRepository.CAT_GROUP)
+                            );
+                            int refHist = repo.loadHistory().size();
+                            runOnUiThread(() -> {
+                                if (isUpdatingBatch) return;
+                                allContacts.clear();
+                                allContacts.addAll(refreshed);
+                                btnHistory.setText("⚙️ Settings (" + refHist + ")");
+                                tvStats.setText(refStats);
+                                applyFilter();
+                                tvStatus.setVisibility(View.VISIBLE);
+                                tvStatus.setText("✅ Sync पूरा: " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े, " + sr.pushedToMaster + " भेजे");
+                            });
+                        } else {
+                            runOnUiThread(() -> {
+                                tvStatus.setVisibility(View.VISIBLE);
+                                tvStatus.setText("✅ 4-Phone Sync पूरा (सब अप-टू-डेट है • " + sr.pushedToMaster + " भेजे)");
+                            });
+                        }
+                    } catch (Exception e) {
                         runOnUiThread(() -> {
-                            if (isUpdatingBatch) return;
-                            allContacts.clear();
-                            allContacts.addAll(refreshed);
-                            btnHistory.setText("⚙️ Settings (" + refHist + ")");
-                            tvStats.setText(refStats);
-                            applyFilter();
                             tvStatus.setVisibility(View.VISIBLE);
-                            tvStatus.setText("🔄 4-Phone Auto-Sync: " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े!");
+                            tvStatus.setText("⚠️ Sync रुका: " + e.getMessage());
                         });
                     }
-                } catch (Exception ignored) {
-                }
+                });
             }
         });
     }
@@ -607,6 +625,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         TextView tvBoxGroupTitle = dialog.findViewById(R.id.tvBoxGroupTitle);
         TextView tvBoxDeletedTitle = dialog.findViewById(R.id.tvBoxDeletedTitle);
         TextView tvBoxDuplicatesTitle = dialog.findViewById(R.id.tvBoxDuplicatesTitle);
+        TextView tvBoxTransferTitle = dialog.findViewById(R.id.tvBoxTransferTitle);
         TextView tvDupSummary = dialog.findViewById(R.id.tvDupSummary);
         EditText etFirebaseUrl = dialog.findViewById(R.id.etFirebaseUrl);
         Button btnFirebaseLogs = dialog.findViewById(R.id.btnFirebaseLogs);
@@ -634,40 +653,58 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         final DuplicateAdapter[] dupAdapterHolder = new DuplicateAdapter[1];
 
         Runnable refreshHomeCounts = () -> {
-            int nCnt = 0, fCnt = 0, gCnt = 0, dCnt = 0;
-            for (ContactRepository.HistoryEntry he : repo.loadHistory()) {
-                if (ContactRepository.CAT_FRAUD.equals(he.category)) fCnt++;
-                else if (ContactRepository.CAT_GROUP.equals(he.category)) gCnt++;
-                else if (ContactRepository.CAT_DELETED_DUP.equals(he.category)) dCnt++;
-                else nCnt++;
-            }
-            List<ContactRepository.DuplicateGroup> dups = repo.getDuplicateGroups(allContacts);
-            int extraCopies = 0;
-            for (ContactRepository.DuplicateGroup dg : dups) extraCopies += (dg.count - 1);
+            tvBoxDuplicatesTitle.setText("🔁 Duplicate Numbers (गिनती हो रही है...)");
+            final List<ContactItem> snap = new ArrayList<>(allContacts);
+            executor.execute(() -> {
+                int nCnt = 0, fCnt = 0, gCnt = 0, dCnt = 0;
+                for (ContactRepository.HistoryEntry he : repo.loadHistory()) {
+                    if (ContactRepository.CAT_FRAUD.equals(he.category)) fCnt++;
+                    else if (ContactRepository.CAT_GROUP.equals(he.category)) gCnt++;
+                    else if (ContactRepository.CAT_DELETED_DUP.equals(he.category)) dCnt++;
+                    else nCnt++;
+                }
+                List<ContactRepository.DuplicateGroup> dups = repo.getDuplicateGroups(snap);
+                int extraCopies = 0;
+                for (ContactRepository.DuplicateGroup dg : dups) extraCopies += (dg.count - 1);
+                int fbLogs = repo.loadFirebaseLogs().size();
+                int odLogs = repo.getOneDrive().loadLogs().size();
+                int trLogs = repo.loadTransferLogs().size();
+                boolean odConn = repo.getOneDrive().isConnected();
 
-            tvBoxNormalTitle.setText("✅ Normal Customer (" + nCnt + ")");
-            tvBoxFraudTitle.setText("🚫 Fraud Customer (" + fCnt + ")");
-            tvBoxGroupTitle.setText("👥 Group Customer (" + gCnt + ")");
-            tvBoxDeletedTitle.setText("🗑️ Deleted Duplicates (" + dCnt + ")");
-            tvBoxDuplicatesTitle.setText("🔁 Duplicate Numbers (" + dups.size() + " नंबर • " + extraCopies + " एक्स्ट्रा)");
-            btnFirebaseLogs.setText("🕒 Backup Upload History देखें (" + repo.loadFirebaseLogs().size() + ")");
-            boolean odConn = repo.getOneDrive().isConnected();
-            tvOneDriveStatus.setText(odConn ? "☁️ OneDrive Auto-Backup (Connected ✅)" : "☁️ OneDrive Auto-Backup (Not Connected)");
-            tvOneDriveStatus.setTextColor(odConn ? 0xFF4ADE80 : 0xFF38BDF8);
-            etOneDriveClientId.setVisibility(View.GONE);
-            dialog.findViewById(R.id.btnOneDriveConnect).setVisibility(odConn ? View.GONE : View.VISIBLE);
-            btnOneDriveLogs.setText("🕒 OneDrive Upload History (" + repo.getOneDrive().loadLogs().size() + ")");
+                final int fn = nCnt, ff = fCnt, fg = gCnt, fd = dCnt, fdups = dups.size(), fextra = extraCopies;
+                runOnUiThread(() -> {
+                    tvBoxNormalTitle.setText("✅ Normal Customer (" + fn + ")");
+                    tvBoxFraudTitle.setText("🚫 Fraud Customer (" + ff + ")");
+                    tvBoxGroupTitle.setText("👥 Group Customer (" + fg + ")");
+                    tvBoxDeletedTitle.setText("🗑️ Deleted Duplicates (" + fd + ")");
+                    tvBoxDuplicatesTitle.setText("🔁 Duplicate Numbers (" + fdups + " नंबर • " + fextra + " एक्स्ट्रा)");
+                    tvBoxTransferTitle.setText("📲 4-Phone Transfer History (" + trLogs + ")");
+                    btnFirebaseLogs.setText("🕒 Backup Upload History देखें (" + fbLogs + ")");
+                    tvOneDriveStatus.setText(odConn ? "☁️ OneDrive Auto-Backup (Connected ✅)" : "☁️ OneDrive Auto-Backup (Not Connected)");
+                    tvOneDriveStatus.setTextColor(odConn ? 0xFF4ADE80 : 0xFF38BDF8);
+                    etOneDriveClientId.setVisibility(View.GONE);
+                    dialog.findViewById(R.id.btnOneDriveConnect).setVisibility(odConn ? View.GONE : View.VISIBLE);
+                    btnOneDriveLogs.setText("🕒 OneDrive Upload History (" + odLogs + ")");
+                });
+            });
         };
 
         Runnable refreshDuplicatesList = () -> {
-            List<ContactRepository.DuplicateGroup> dups = repo.getDuplicateGroups(allContacts);
-            int extraCopies = 0;
-            for (ContactRepository.DuplicateGroup dg : dups) extraCopies += (dg.count - 1);
-            tvDupSummary.setText(String.format(
-                    "फोन में कुल: %d | डबल नंबर: %d | एक्स्ट्रा कॉपी: %d",
-                    allContacts.size(), dups.size(), extraCopies
-            ));
-            dupAdapterHolder[0].setItems(dups);
+            tvDupSummary.setText("⏳ डुप्लिकेट नंबर गिने जा रहे हैं...");
+            final List<ContactItem> snap = new ArrayList<>(allContacts);
+            executor.execute(() -> {
+                List<ContactRepository.DuplicateGroup> dups = repo.getDuplicateGroups(snap);
+                int extraCopies = 0;
+                for (ContactRepository.DuplicateGroup dg : dups) extraCopies += (dg.count - 1);
+                final int fextra = extraCopies;
+                runOnUiThread(() -> {
+                    tvDupSummary.setText(String.format(
+                            "फोन में कुल: %d | डबल नंबर: %d | एक्स्ट्रा कॉपी: %d",
+                            snap.size(), dups.size(), fextra
+                    ));
+                    dupAdapterHolder[0].setItems(dups);
+                });
+            });
         };
 
         Runnable refreshCategoryList = () -> {
@@ -748,6 +785,21 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             tvTitle.setText("🔁 Duplicate Numbers");
             refreshDuplicatesList.run();
         });
+
+        dialog.findViewById(R.id.boxTransferHistory).setOnClickListener(v -> executor.execute(() -> {
+            List<String> logs = repo.loadTransferLogs();
+            runOnUiThread(() -> {
+                if (logs.isEmpty()) {
+                    Toast.makeText(this, "अभी तक कोई 4-Phone ट्रांसफर नहीं हुआ है", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("📲 4-Phone Transfer History (" + logs.size() + ")")
+                        .setItems(logs.toArray(new String[0]), null)
+                        .setNegativeButton("बंद करें", null)
+                        .show();
+            });
+        }));
 
         histAdapterHolder[0] = new HistoryAdapter(new HistoryAdapter.Listener() {
             @Override
@@ -1081,6 +1133,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
     private void executeUpdate(List<ContactItem> targets, String category) {
         isUpdatingBatch = true;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         progressBar.setVisibility(View.VISIBLE);
         progressBar.setMax(targets.size());
         progressBar.setProgress(0);
@@ -1097,6 +1150,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 );
                 runOnUiThread(() -> {
                     isUpdatingBatch = false;
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                     progressBar.setVisibility(View.GONE);
                     tvStatus.setText("✅ " + done + " सेव हो गए (डबल नंबर बैकअप + साफ)!");
                     applyFilter();
@@ -1106,6 +1160,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     isUpdatingBatch = false;
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                     progressBar.setVisibility(View.GONE);
                     tvStatus.setText("❌ Error: " + e.getMessage());
                 });
