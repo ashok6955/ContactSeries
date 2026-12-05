@@ -150,6 +150,55 @@
         android:textColorHint="#94A3B8"
         android:textSize="14sp" />
 
+    <!-- List Filter Bar: Pending (Unedited) | Done (Khata/Series) | All -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnFilterPending"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:backgroundTint="#D97706"
+            android:paddingHorizontal="4dp"
+            android:text="⏳ बाकी (0)"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnFilterDone"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:backgroundTint="#334155"
+            android:paddingHorizontal="4dp"
+            android:text="✅ Khata (0)"
+            android:textAllCaps="false"
+            android:textColor="#4ADE80"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnFilterAll"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:backgroundTint="#334155"
+            android:paddingHorizontal="4dp"
+            android:text="📋 सभी (0)"
+            android:textAllCaps="false"
+            android:textColor="#CBD5E1"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- Quick Selection + Batch Action Row -->
     <LinearLayout
         android:layout_width="match_parent"

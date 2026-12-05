@@ -58,9 +58,11 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     private EditText etSearch, etFraudPhone;
     private Button btnModeNormal, btnModeFraud, btnModeGroup, btnPasteSave, btnEditSelected, btnHistory;
     private Button btnSel1, btnSel5, btnSelAll;
+    private Button btnFilterPending, btnFilterDone, btnFilterAll;
     private ProgressBar progressBar;
 
     private String activeMode = ContactRepository.CAT_SERIES;
+    private String listFilter = "PENDING"; // PENDING, DONE, ALL
     private String pendingLookupPhone = "";
     private long pendingLookupContactId = -1;
     private long pendingLookupRawId = -1;
@@ -98,6 +100,13 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         btnSel1 = findViewById(R.id.btnSel1);
         btnSel5 = findViewById(R.id.btnSel5);
         btnSelAll = findViewById(R.id.btnSelAll);
+        btnFilterPending = findViewById(R.id.btnFilterPending);
+        btnFilterDone = findViewById(R.id.btnFilterDone);
+        btnFilterAll = findViewById(R.id.btnFilterAll);
+
+        btnFilterPending.setOnClickListener(v -> setListFilter("PENDING"));
+        btnFilterDone.setOnClickListener(v -> setListFilter("DONE"));
+        btnFilterAll.setOnClickListener(v -> setListFilter("ALL"));
 
         btnSel1.setOnClickListener(v -> selectFirstNUnedited(1));
         btnSel5.setOnClickListener(v -> selectFirstNUnedited(5));
@@ -252,6 +261,10 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         }
 
         if (matched != null) {
+            listFilter = "ALL";
+            btnFilterPending.setBackgroundTintList(ColorStateList.valueOf(0xFF334155));
+            btnFilterDone.setBackgroundTintList(ColorStateList.valueOf(0xFF334155));
+            btnFilterAll.setBackgroundTintList(ColorStateList.valueOf(0xFF0284C7));
             if (!matched.phoneNorm.isEmpty()) {
                 etSearch.setText(matched.phoneNorm);
                 etFraudPhone.setText(matched.phone);
@@ -383,14 +396,37 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         });
     }
 
+    private void setListFilter(String filter) {
+        listFilter = filter;
+        boolean isP = "PENDING".equals(filter);
+        boolean isD = "DONE".equals(filter);
+        boolean isA = "ALL".equals(filter);
+        btnFilterPending.setBackgroundTintList(ColorStateList.valueOf(isP ? 0xFFD97706 : 0xFF334155));
+        btnFilterPending.setTextColor(isP ? 0xFFFFFFFF : 0xFFFACC15);
+        btnFilterDone.setBackgroundTintList(ColorStateList.valueOf(isD ? 0xFF16A34A : 0xFF334155));
+        btnFilterDone.setTextColor(isD ? 0xFFFFFFFF : 0xFF4ADE80);
+        btnFilterAll.setBackgroundTintList(ColorStateList.valueOf(isA ? 0xFF0284C7 : 0xFF334155));
+        btnFilterAll.setTextColor(isA ? 0xFFFFFFFF : 0xFFCBD5E1);
+        applyFilter();
+    }
+
     private void applyFilter() {
         String q = etSearch.getText().toString().trim().toLowerCase();
         String qDigits = q.replaceAll("\\D", "");
-        if (q.isEmpty()) {
-            adapter.setItems(allContacts);
-        } else {
-            List<ContactItem> filtered = new ArrayList<>();
-            for (ContactItem item : allContacts) {
+        int pendingCnt = 0;
+        int doneCnt = 0;
+        List<ContactItem> filtered = new ArrayList<>();
+
+        for (ContactItem item : allContacts) {
+            boolean tagged = item.isTagged();
+            if (tagged) doneCnt++; else pendingCnt++;
+
+            if ("PENDING".equals(listFilter) && tagged) continue;
+            if ("DONE".equals(listFilter) && !tagged) continue;
+
+            if (q.isEmpty()) {
+                filtered.add(item);
+            } else {
                 boolean match = item.displayName.toLowerCase().contains(q)
                         || item.phone.toLowerCase().contains(q)
                         || item.phoneNorm.contains(q)
@@ -403,8 +439,12 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                     filtered.add(item);
                 }
             }
-            adapter.setItems(filtered);
         }
+
+        btnFilterPending.setText("⏳ बाकी (" + pendingCnt + ")");
+        btnFilterDone.setText("✅ Khata (" + doneCnt + ")");
+        btnFilterAll.setText("📋 सभी (" + allContacts.size() + ")");
+        adapter.setItems(filtered);
         onSelectionChanged();
     }
 
