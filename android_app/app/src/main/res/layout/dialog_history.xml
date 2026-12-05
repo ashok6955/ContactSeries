@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0F172A"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tvHistTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="⚙️ Settings • History &amp; Backup"
+            android:textColor="#F1F5F9"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnHistClose"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:backgroundTint="#334155"
+            android:text="बंद करें"
+            android:textAllCaps="false"
+            android:textColor="#F1F5F9"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Category Filter Tabs -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnCatAll"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:backgroundTint="#0284C7"
+            android:text="सभी"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnCatSeries"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:backgroundTint="#334155"
+            android:text="S-Series"
+            android:textAllCaps="false"
+            android:textColor="#F1F5F9"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnCatFraud"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:backgroundTint="#334155"
+            android:text="🚫 Fraud CTM"
+            android:textAllCaps="false"
+            android:textColor="#F87171"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Select All & Undo Actions -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnHistSelectAll"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:backgroundTint="#334155"
+            android:text="Select All"
+            android:textAllCaps="false"
+            android:textColor="#F1F5F9"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnHistUndoSel"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:backgroundTint="#D97706"
+            android:text="↩️ Undo Selected (0)"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnHistUndoAll"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="#DC2626"
+            android:text="↩️ Undo All"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvHistory"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1" />
+
+</LinearLayout>
