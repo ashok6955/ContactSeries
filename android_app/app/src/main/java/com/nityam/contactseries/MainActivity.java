@@ -393,6 +393,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 syncExecutor.execute(() -> {
                     if (isUpdatingBatch) return;
                     runOnUiThread(() -> {
+                        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                         tvStatus.setVisibility(View.VISIBLE);
                         tvStatus.setText("🔄 4-Phone Sync: Firebase से मिलान चल रहा है...");
                     });
@@ -409,6 +410,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                             );
                             int refHist = repo.loadHistory().size();
                             runOnUiThread(() -> {
+                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                                 if (isUpdatingBatch) return;
                                 allContacts.clear();
                                 allContacts.addAll(refreshed);
@@ -420,12 +422,14 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                             });
                         } else {
                             runOnUiThread(() -> {
+                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                                 tvStatus.setVisibility(View.VISIBLE);
                                 tvStatus.setText("✅ 4-Phone Sync पूरा (सब अप-टू-डेट है • " + sr.pushedToMaster + " भेजे)");
                             });
                         }
                     } catch (Exception e) {
                         runOnUiThread(() -> {
+                            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                             tvStatus.setVisibility(View.VISIBLE);
                             tvStatus.setText("⚠️ Sync रुका: " + e.getMessage());
                         });
