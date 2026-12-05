@@ -248,6 +248,7 @@ public class ContactRepository {
         String cleanName = customName.trim();
         ContentResolver cr = context.getContentResolver();
         Set<Long> rawIdsWithName = loadRawIdsWithStructuredName();
+        String googleEmail = getPrimaryGoogleAccountName();
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
         addUpdateNameOpsForContact(ops, item.rawContactIds, cleanName, rawIdsWithName);
         if (!ops.isEmpty()) {
@@ -754,6 +755,104 @@ public class ContactRepository {
         return done;
     }
 
+    private String getPrimaryGoogleAccountName() {
+        ContentResolver cr = context.getContentResolver();
+        try (Cursor c = cr.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                new String[]{ContactsContract.RawContacts.ACCOUNT_NAME},
+                ContactsContract.RawContacts.DELETED + "=0 AND " + ContactsContract.RawContacts.ACCOUNT_TYPE + "='com.google'",
+                null,
+                ContactsContract.RawContacts._ID + " ASC"
+        )) {
+            if (c != null) {
+                int idx = c.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_NAME);
+                while (c.moveToNext()) {
+                    String name = idx >= 0 ? c.getString(idx) : null;
+                    if (name != null && !name.trim().isEmpty()) {
+                        return name.trim();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private ContentProviderOperation buildNewRawContactOp(String googleEmail) {
+        if (googleEmail != null && !googleEmail.isEmpty()) {
+            return ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, "com.google")
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, googleEmail)
+                    .build();
+        }
+        return ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                .build();
+    }
+
+    /** Move existing Phone/Local contacts into the phone's Google (Gmail) account so contacts.google.com stays 100% synced. */
+    private int migrateLocalContactsToGoogle(List<ContactItem> allContacts, SyncProgressListener listener) {
+        String googleEmail = getPrimaryGoogleAccountName();
+        if (googleEmail == null || allContacts == null || allContacts.isEmpty()) return 0;
+
+        Set<String> googlePhones = new HashSet<>();
+        List<ContactItem> toMigrate = new ArrayList<>();
+        for (ContactItem c : allContacts) {
+            if (c.phoneNorm.isEmpty()) continue;
+            if (c.accountInfo != null && c.accountInfo.startsWith("Google:")) {
+                googlePhones.add(c.phoneNorm);
+            }
+        }
+        for (ContactItem c : allContacts) {
+            if (c.phoneNorm.isEmpty()) continue;
+            if (c.accountInfo != null && c.accountInfo.startsWith("Google:")) continue;
+            if (!googlePhones.contains(c.phoneNorm)) {
+                googlePhones.add(c.phoneNorm);
+                toMigrate.add(c);
+            }
+        }
+        if (toMigrate.isEmpty()) return 0;
+
+        ContentResolver cr = context.getContentResolver();
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        int migrated = 0;
+        for (int i = 0; i < toMigrate.size(); i++) {
+            ContactItem item = toMigrate.get(i);
+            int rawIdx = ops.size();
+            ops.add(buildNewRawContactOp(googleEmail));
+            if (item.displayName != null && !item.displayName.trim().isEmpty()) {
+                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIdx)
+                        .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, item.displayName.trim())
+                        .build());
+            }
+            ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIdx)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, item.phone)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                    .build());
+            ops.add(ContentProviderOperation.newDelete(ContactsContract.RawContacts.CONTENT_URI)
+                    .withSelection(ContactsContract.RawContacts._ID + "=?", new String[]{String.valueOf(item.primaryRawId)})
+                    .build());
+
+            if (ops.size() >= 200 || i == toMigrate.size() - 1) {
+                if (listener != null) {
+                    listener.onStage("☁️ Gmail (" + googleEmail + ") में भेज रहा है: " + (i + 1) + " / " + toMigrate.size());
+                }
+                try {
+                    cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                } catch (Exception ignored) {
+                }
+                ops.clear();
+                migrated = i + 1;
+            }
+        }
+        return migrated;
+    }
+
     /** Import 10-digit Indian numbers from WhatsApp / WhatsApp Business that are missing from Phone/Google Contacts. */
     public int importMissingWhatsAppContacts(List<ContactItem> existingContacts, ProgressListener listener) throws Exception {
         Set<String> knownPhones = new HashSet<>();
@@ -829,16 +928,14 @@ public class ContactRepository {
         }
         if (toInsert.isEmpty()) return 0;
 
+        String googleEmail = getPrimaryGoogleAccountName();
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
         int imported = 0;
         for (int i = 0; i < toInsert.size(); i++) {
             String name = toInsert.get(i)[0];
             String phone = toInsert.get(i)[1];
             int rawIdx = ops.size();
-            ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
-                    .build());
+            ops.add(buildNewRawContactOp(googleEmail));
             if (!name.isEmpty()) {
                 ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                         .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIdx)
@@ -893,10 +990,7 @@ public class ContactRepository {
 
         ContentResolver cr = context.getContentResolver();
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
-        ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-                .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-                .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
-                .build());
+        ops.add(buildNewRawContactOp(getPrimaryGoogleAccountName()));
         ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                 .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
                 .withValue(ContactsContract.Data.MIMETYPE,
@@ -937,6 +1031,7 @@ public class ContactRepository {
         ContentResolver cr = context.getContentResolver();
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
         Set<Long> rawIdsWithName = loadRawIdsWithStructuredName();
+        String googleEmail = getPrimaryGoogleAccountName();
         Set<Long> undoneRawIds = new HashSet<>();
         int done = 0;
 
@@ -953,10 +1048,7 @@ public class ContactRepository {
                 }
             } else if (CAT_DELETED_DUP.equals(he.category) || CAT_DELETED_FOREIGN.equals(he.category) || CAT_DELETED_NO_PHONE.equals(he.category)) {
                 int rawOpIdx = ops.size();
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-                        .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-                        .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
-                        .build());
+                ops.add(buildNewRawContactOp(googleEmail));
                 ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                         .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawOpIdx)
                         .withValue(ContactsContract.Data.MIMETYPE,
@@ -1337,6 +1429,12 @@ public class ContactRepository {
         String rawJson = sb.toString().trim();
         JSONObject master = (rawJson.isEmpty() || "null".equals(rawJson)) ? new JSONObject() : new JSONObject(rawJson);
 
+        // 0. Ensure existing local Phone/Device contacts are moved into Google (Gmail) account
+        int migratedToGoogle = migrateLocalContactsToGoogle(allContacts, syncListener);
+        if (migratedToGoogle > 0) {
+            res.renamedLocally += migratedToGoogle;
+        }
+
         // 1. Clean any non-Indian (<10-digit / foreign) keys from shared_master
         JSONObject patchPayload = new JSONObject();
         List<String> invalidMasterKeys = new ArrayList<>();
@@ -1453,6 +1551,7 @@ public class ContactRepository {
         List<HistoryEntry> newHistory = new ArrayList<>();
         List<String> batchTransferLogs = new ArrayList<>();
         String myDevice = getDeviceTag();
+        String googleEmail = getPrimaryGoogleAccountName();
         int totalMaster = master.length();
         int scanned = 0;
 
@@ -1502,12 +1601,9 @@ public class ContactRepository {
                     }
                 }
             } else {
-                // Missing on this phone -> create it with Undo record
+                // Missing on this phone -> create it directly in Google Account (or Phone fallback) with Undo record
                 int rawIdx = ops.size();
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-                        .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-                        .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
-                        .build());
+                ops.add(buildNewRawContactOp(googleEmail));
                 ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                         .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawIdx)
                         .withValue(ContactsContract.Data.MIMETYPE,
