@@ -555,37 +555,55 @@ public class ContactRepository {
 
         ContentResolver cr = context.getContentResolver();
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
-        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
-        List<HistoryEntry> newHistory = new ArrayList<>();
+        List<HistoryEntry> newHistory = new ArrayList<>(duplicates.size());
         int done = 0;
 
-        for (int i = 0; i < duplicates.size(); i++) {
-            ContactItem dup = duplicates.get(i);
-            ContactItem keeper = keeperByPhone.get(dup.phoneNorm);
+        // Batch delete using WHERE _id IN (...) in chunks of 300 so MIUI/Android deletes 300 rows per SQLite call
+        final int CHUNK = 300;
+        StringBuilder inClause = new StringBuilder();
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>(1);
+        for (int start = 0; start < duplicates.size(); start += CHUNK) {
+            int end = Math.min(start + CHUNK, duplicates.size());
+            inClause.setLength(0);
+            for (int i = start; i < end; i++) {
+                ContactItem dup = duplicates.get(i);
+                ContactItem keeper = keeperByPhone.get(dup.phoneNorm);
+                if (inClause.length() > 0) inClause.append(',');
+                inClause.append(dup.primaryRawId);
+
+                HistoryEntry dh = new HistoryEntry();
+                dh.rawContactId = dup.primaryRawId;
+                dh.contactId = dup.contactId;
+                dh.oldName = dup.displayName.isEmpty() ? "(नाम खाली)" : dup.displayName;
+                dh.newName = "Dup of " + (keeper != null ? keeper.displayName : "");
+                dh.phone = dup.phone;
+                dh.time = nowStr;
+                dh.category = CAT_DELETED_DUP;
+                newHistory.add(dh);
+            }
+
+            ops.clear();
             ops.add(ContentProviderOperation.newDelete(ContactsContract.RawContacts.CONTENT_URI)
-                    .withSelection(ContactsContract.RawContacts._ID + "=?",
-                            new String[]{String.valueOf(dup.primaryRawId)})
+                    .withSelection(ContactsContract.RawContacts._ID + " IN (" + inClause + ")", null)
                     .build());
-
-            HistoryEntry dh = new HistoryEntry();
-            dh.rawContactId = dup.primaryRawId;
-            dh.contactId = dup.contactId;
-            dh.oldName = dup.displayName.isEmpty() ? "(नाम खाली)" : dup.displayName;
-            dh.newName = "Dup of " + (keeper != null ? keeper.displayName : "");
-            dh.phone = dup.phone;
-            dh.time = nowStr;
-            dh.category = CAT_DELETED_DUP;
-            newHistory.add(dh);
-
-            if (ops.size() >= 100 || i == duplicates.size() - 1) {
+            try {
+                cr.applyBatch(ContactsContract.AUTHORITY, ops);
+            } catch (Exception e) {
+                // Fallback to smaller per-row batch if OEM provider rejects large IN clause
+                ops.clear();
+                for (int i = start; i < end; i++) {
+                    ops.add(ContentProviderOperation.newDelete(ContactsContract.RawContacts.CONTENT_URI)
+                            .withSelection(ContactsContract.RawContacts._ID + "=?",
+                                    new String[]{String.valueOf(duplicates.get(i).primaryRawId)})
+                            .build());
+                }
                 try {
                     cr.applyBatch(ContactsContract.AUTHORITY, ops);
                 } catch (Exception ignored) {
                 }
-                ops.clear();
-                done = i + 1;
-                if (listener != null) listener.onProgress(done, duplicates.size());
             }
+            done = end;
+            if (listener != null) listener.onProgress(done, duplicates.size());
         }
 
         allContacts.removeAll(duplicates);
@@ -1202,7 +1220,7 @@ public class ContactRepository {
                 }
             }
 
-            if (ops.size() >= 90) {
+            if (ops.size() >= 300) {
                 try {
                     cr.applyBatch(ContactsContract.AUTHORITY, ops);
                 } catch (Exception ignored) {
