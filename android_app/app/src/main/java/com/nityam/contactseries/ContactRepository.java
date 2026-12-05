@@ -48,6 +48,8 @@ public class ContactRepository {
 
     private static final String PREFS = "contact_series_prefs";
     private static final String KEY_FIREBASE_URL = "firebase_db_url";
+    private static final String KEY_LAST_OD_SYNC_COUNT = "last_od_sync_count";
+    private static final String KEY_LAST_FB_SYNC_COUNT = "last_fb_sync_count";
     private static final String HISTORY_FILE = "edit_history.json";
     private static final String FIREBASE_LOGS_FILE = "firebase_backup_logs.json";
     private static final String PUBLIC_BACKUP_NAME = "ContactSeries_Permanent_Backup.json";
@@ -915,6 +917,32 @@ public class ContactRepository {
                     oneDrive.uploadBackup(dataCopy, cnt);
                 } catch (Exception e) {
                     oneDrive.logError(e.getMessage());
+                }
+            }).start();
+        }
+    }
+
+    public void syncPendingBackupsIfNeeded(List<ContactItem> allContacts) {
+        List<HistoryEntry> hist = loadHistory();
+        int count = hist.size();
+
+        final String fbUrl = getFirebaseUrl();
+        if (!fbUrl.isEmpty() && prefs.getInt(KEY_LAST_FB_SYNC_COUNT, -1) != count) {
+            new Thread(() -> {
+                try {
+                    syncToFirebase(fbUrl);
+                    prefs.edit().putInt(KEY_LAST_FB_SYNC_COUNT, count).apply();
+                } catch (Exception ignored) {
+                }
+            }).start();
+        }
+
+        if (oneDrive.isConnected() && prefs.getInt(KEY_LAST_OD_SYNC_COUNT, -1) != count) {
+            new Thread(() -> {
+                try {
+                    syncToOneDriveNow(allContacts);
+                    prefs.edit().putInt(KEY_LAST_OD_SYNC_COUNT, count).apply();
+                } catch (Exception ignored) {
                 }
             }).start();
         }

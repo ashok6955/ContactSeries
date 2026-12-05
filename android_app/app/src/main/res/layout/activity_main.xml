@@ -65,10 +65,11 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:backgroundTint="#16A34A"
+            android:paddingHorizontal="4dp"
             android:text="✅ Normal"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <Button
@@ -78,10 +79,11 @@
             android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:backgroundTint="#334155"
+            android:paddingHorizontal="4dp"
             android:text="🚫 Fraud"
             android:textAllCaps="false"
             android:textColor="#F87171"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <Button
@@ -91,10 +93,11 @@
             android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:backgroundTint="#334155"
+            android:paddingHorizontal="4dp"
             android:text="👥 Group"
             android:textAllCaps="false"
             android:textColor="#38BDF8"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -157,29 +160,35 @@
 
         <Button
             android:id="@+id/btnSel1"
-            android:layout_width="wrap_content"
+            android:layout_width="44dp"
             android:layout_height="36dp"
             android:backgroundTint="#334155"
+            android:minWidth="0dp"
+            android:paddingHorizontal="4dp"
             android:text="1"
             android:textColor="#F1F5F9"
             android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnSel5"
-            android:layout_width="wrap_content"
+            android:layout_width="44dp"
             android:layout_height="36dp"
             android:layout_marginStart="4dp"
             android:backgroundTint="#334155"
+            android:minWidth="0dp"
+            android:paddingHorizontal="4dp"
             android:text="5"
             android:textColor="#F1F5F9"
             android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnSelAll"
-            android:layout_width="wrap_content"
+            android:layout_width="54dp"
             android:layout_height="36dp"
             android:layout_marginStart="4dp"
             android:backgroundTint="#0284C7"
+            android:minWidth="0dp"
+            android:paddingHorizontal="4dp"
             android:text="All"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
@@ -187,10 +196,12 @@
 
         <Button
             android:id="@+id/btnClearSel"
-            android:layout_width="wrap_content"
+            android:layout_width="54dp"
             android:layout_height="36dp"
             android:layout_marginStart="4dp"
             android:backgroundTint="#334155"
+            android:minWidth="0dp"
+            android:paddingHorizontal="4dp"
             android:text="Clear"
             android:textAllCaps="false"
             android:textColor="#94A3B8"

@@ -343,6 +343,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         tvStats.setText("⏳ फोन के सभी कॉन्टैक्ट्स लोड हो रहे हैं...");
         executor.execute(() -> {
             List<ContactItem> loaded = repo.loadAllContacts();
+            repo.syncPendingBackupsIfNeeded(loaded);
             runOnUiThread(() -> {
                 allContacts.clear();
                 allContacts.addAll(loaded);
@@ -355,14 +356,21 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
     private void applyFilter() {
         String q = etSearch.getText().toString().trim().toLowerCase();
+        String qDigits = q.replaceAll("\\D", "");
         if (q.isEmpty()) {
             adapter.setItems(allContacts);
         } else {
             List<ContactItem> filtered = new ArrayList<>();
             for (ContactItem item : allContacts) {
-                if (item.displayName.toLowerCase().contains(q)
+                boolean match = item.displayName.toLowerCase().contains(q)
                         || item.phone.toLowerCase().contains(q)
-                        || item.previousName.toLowerCase().contains(q)) {
+                        || item.phoneNorm.contains(q)
+                        || item.previousName.toLowerCase().contains(q);
+                if (!match && !qDigits.isEmpty()) {
+                    match = item.phoneNorm.contains(qDigits)
+                            || item.phone.replaceAll("\\D", "").contains(qDigits);
+                }
+                if (match) {
                     filtered.add(item);
                 }
             }
