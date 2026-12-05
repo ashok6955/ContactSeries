@@ -1,5 +1,6 @@
 package com.nityam.contactseries;
 
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -47,14 +48,19 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.VH> {
     public void onBindViewHolder(@NonNull VH h, int position) {
         ContactItem item = visibleList.get(position);
         h.tvName.setText(item.displayName.isEmpty() ? "(नाम खाली)" : item.displayName);
-        if (item.displayName.startsWith("Fraud CTM ")) {
+        if (item.isFraud()) {
             h.tvName.setTextColor(0xFFF87171);
-        } else if (item.displayName.matches("^S\\d+$")) {
+        } else if (item.isSeries()) {
             h.tvName.setTextColor(0xFF4ADE80);
         } else {
             h.tvName.setTextColor(0xFFF1F5F9);
         }
-        h.tvPhone.setText(item.phone);
+
+        if (!item.previousName.isEmpty()) {
+            h.tvPhone.setText(item.phone + "  •  पहले: " + item.previousName);
+        } else {
+            h.tvPhone.setText(item.phone);
+        }
 
         h.cbSelect.setOnCheckedChangeListener(null);
         h.cbSelect.setChecked(item.selected);
@@ -69,6 +75,13 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.VH> {
             listener.onSelectionChanged();
         });
 
+        if (item.isSeries()) {
+            h.btnSingleEdit.setText("Done ✓");
+            h.btnSingleEdit.setBackgroundTintList(ColorStateList.valueOf(0xFF16A34A));
+        } else {
+            h.btnSingleEdit.setText("Edit");
+            h.btnSingleEdit.setBackgroundTintList(ColorStateList.valueOf(0xFF0284C7));
+        }
         h.btnSingleEdit.setOnClickListener(v -> listener.onSingleEdit(item));
     }
 

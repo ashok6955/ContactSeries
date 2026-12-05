@@ -36,7 +36,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
     private TextView tvStats, tvStatus;
     private EditText etSearch, etFraudPhone;
-    private Button btnEditSelected, btnFraudSelected;
+    private Button btnEditSelected, btnFraudSelected, btnHistory;
     private ProgressBar progressBar;
 
     @Override
@@ -51,6 +51,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         etFraudPhone = findViewById(R.id.etFraudPhone);
         btnEditSelected = findViewById(R.id.btnEditSelected);
         btnFraudSelected = findViewById(R.id.btnFraudSelected);
+        btnHistory = findViewById(R.id.btnHistory);
         progressBar = findViewById(R.id.progressBar);
 
         RecyclerView rv = findViewById(R.id.rvContacts);
@@ -65,6 +66,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
         btnEditSelected.setOnClickListener(v -> runBatchEdit(false));
         btnFraudSelected.setOnClickListener(v -> runBatchEdit(true));
+        btnHistory.setOnClickListener(v -> showHistoryDialog());
         findViewById(R.id.btnMarkFraudPaste).setOnClickListener(v -> markPastedFraud());
 
         etSearch.addTextChangedListener(new TextWatcher() {
@@ -133,6 +135,8 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     }
 
     private void updateHeaderStats() {
+        int histCount = repo.loadHistory().size();
+        btnHistory.setText("📜 History (" + histCount + ")");
         tvStats.setText(String.format(
                 "कुल: %d  |  अगली सीरीज: %s  |  अगला फ्रॉड: %s",
                 allContacts.size(),
@@ -179,7 +183,49 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
     @Override
     public void onSingleEdit(ContactItem item) {
+        if (item.isSeries()) {
+            Toast.makeText(this, "यह कॉन्टैक्ट पहले से " + item.displayName + " सेव है! दोबारा नहीं बदलेगा।", Toast.LENGTH_SHORT).show();
+            return;
+        }
         executeUpdate(Collections.singletonList(item), false);
+    }
+
+    private void showHistoryDialog() {
+        List<ContactRepository.HistoryEntry> history = repo.loadHistory();
+        if (history.isEmpty()) {
+            Toast.makeText(this, "अभी तक कोई कॉन्टैक्ट एडिट नहीं हुआ है", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int limit = Math.min(history.size(), 100);
+        String[] labels = new String[limit];
+        for (int i = 0; i < limit; i++) {
+            ContactRepository.HistoryEntry h = history.get(i);
+            labels[i] = h.newName + "  ←  " + (h.oldName.isEmpty() ? "(खाली)" : h.oldName) + "\n" + h.phone + "  •  " + h.time;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("📜 एडिट हिस्ट्री (कुल " + history.size() + ") — वापस लाने के लिए टैप करें")
+                .setItems(labels, (dialog, which) -> {
+                    ContactRepository.HistoryEntry chosen = history.get(which);
+                    if (chosen.contactId <= 0 || chosen.oldName.isEmpty()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("पुराना नाम वापस लाएं?")
+                            .setMessage(chosen.newName + " को वापस '" + chosen.oldName + "' करें?")
+                            .setPositiveButton("हाँ, वापस लाएं", (d2, w2) -> executor.execute(() -> {
+                                try {
+                                    boolean ok = repo.restoreOldName(chosen, allContacts);
+                                    runOnUiThread(() -> {
+                                        Toast.makeText(this, ok ? "✅ पुराना नाम वापस आ गया!" : "कॉन्टैक्ट नहीं मिला", Toast.LENGTH_SHORT).show();
+                                        adapter.notifyDataSetChanged();
+                                    });
+                                } catch (Exception e) {
+                                    runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                                }
+                            }))
+                            .setNegativeButton("नहीं", null)
+                            .show();
+                })
+                .setNegativeButton("बंद करें", null)
+                .show();
     }
 
     private void runBatchEdit(boolean isFraud) {
