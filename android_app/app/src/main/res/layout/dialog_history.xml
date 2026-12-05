@@ -223,6 +223,36 @@
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
+            <!-- 1-Click Master Restore All Contacts Back to Original -->
+            <Button
+                android:id="@+id/btnMasterRestoreOriginal"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginBottom="10dp"
+                android:backgroundTint="#DC2626"
+                android:text="🔄 Restore All Contacts to Original (1-Click)"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ProgressBar
+                android:id="@+id/pbSettingsProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvSettingsProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:textColor="#4ADE80"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
             <!-- Firebase Cloud Backup Box -->
             <LinearLayout
                 android:layout_width="match_parent"

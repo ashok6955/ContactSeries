@@ -434,7 +434,10 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         TextView tvDupSummary = dialog.findViewById(R.id.tvDupSummary);
         EditText etFirebaseUrl = dialog.findViewById(R.id.etFirebaseUrl);
         Button btnFirebaseLogs = dialog.findViewById(R.id.btnFirebaseLogs);
+        ProgressBar pbSettings = dialog.findViewById(R.id.pbSettingsProgress);
+        TextView tvSettingsProgress = dialog.findViewById(R.id.tvSettingsProgress);
         etFirebaseUrl.setText(repo.getFirebaseUrl());
+        etFirebaseUrl.setVisibility(repo.getFirebaseUrl().isEmpty() ? View.VISIBLE : View.GONE);
 
         TextView tvOneDriveStatus = dialog.findViewById(R.id.tvOneDriveStatus);
         EditText etOneDriveClientId = dialog.findViewById(R.id.etOneDriveClientId);
@@ -596,22 +599,77 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 new AlertDialog.Builder(this)
                         .setTitle("डबल नंबर साफ करें?")
                         .setMessage("सभी डबल फ़ोन नंबर में से 1 रखा जाएगा और बाकी बैकअप ('Deleted Duplicates') में सेव होकर फोन से हट जाएंगे। आगे बढ़ें?")
-                        .setPositiveButton("हाँ, साफ करें", (d, w) -> executor.execute(() -> {
-                            try {
-                                int cleaned = repo.cleanAllDuplicates(allContacts, null);
-                                runOnUiThread(() -> {
-                                    Toast.makeText(this, "🧹 " + cleaned + " डबल नंबर बैकअप के साथ साफ हुए!", Toast.LENGTH_LONG).show();
-                                    applyFilter();
-                                    updateHeaderStats();
-                                    refreshHomeCounts.run();
-                                });
-                            } catch (Exception e) {
-                                runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
-                            }
-                        }))
+                        .setPositiveButton("हाँ, साफ करें", (d, w) -> {
+                            pbSettings.setVisibility(View.VISIBLE);
+                            tvSettingsProgress.setVisibility(View.VISIBLE);
+                            tvSettingsProgress.setText("⏳ डबल नंबर साफ हो रहे हैं...");
+                            executor.execute(() -> {
+                                try {
+                                    int cleaned = repo.cleanAllDuplicates(allContacts, (done, tot) ->
+                                            runOnUiThread(() -> {
+                                                pbSettings.setMax(tot);
+                                                pbSettings.setProgress(done);
+                                                tvSettingsProgress.setText("साफ हुए: " + done + " / " + tot);
+                                            }));
+                                    runOnUiThread(() -> {
+                                        pbSettings.setVisibility(View.GONE);
+                                        tvSettingsProgress.setText("🧹 " + cleaned + " डबल नंबर बैकअप के साथ साफ हुए!");
+                                        applyFilter();
+                                        updateHeaderStats();
+                                        refreshHomeCounts.run();
+                                    });
+                                } catch (Exception e) {
+                                    runOnUiThread(() -> {
+                                        pbSettings.setVisibility(View.GONE);
+                                        tvSettingsProgress.setText("❌ Error: " + e.getMessage());
+                                    });
+                                }
+                            });
+                        })
                         .setNegativeButton("रद्द करें", null)
                         .show()
         );
+
+        dialog.findViewById(R.id.btnMasterRestoreOriginal).setOnClickListener(v -> {
+            List<ContactRepository.HistoryEntry> allHist = repo.loadHistory();
+            if (allHist.isEmpty()) {
+                Toast.makeText(this, "अभी कोई बदलाव नहीं हुआ है", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("🔄 सब कुछ पहले जैसा करें?")
+                    .setMessage("कुल " + allHist.size() + " कॉन्टैक्ट्स (बदले हुए नाम + डिलीट हुए डबल नंबर) वापस बिल्कुल पहले जैसे हो जाएंगे। आगे बढ़ें?")
+                    .setPositiveButton("हाँ, सब वापस लाएं", (d, w) -> {
+                        pbSettings.setVisibility(View.VISIBLE);
+                        pbSettings.setMax(allHist.size());
+                        pbSettings.setProgress(0);
+                        tvSettingsProgress.setVisibility(View.VISIBLE);
+                        tvSettingsProgress.setText("⏳ सभी कॉन्टैक्ट्स वापस आ रहे हैं...");
+                        executor.execute(() -> {
+                            try {
+                                int undone = repo.undoHistoryEntries(allHist, allContacts, (done, tot) ->
+                                        runOnUiThread(() -> {
+                                            pbSettings.setMax(tot);
+                                            pbSettings.setProgress(done);
+                                            tvSettingsProgress.setText("वापस हो रहे हैं: " + done + " / " + tot);
+                                        }));
+                                runOnUiThread(() -> {
+                                    pbSettings.setVisibility(View.GONE);
+                                    tvSettingsProgress.setText("✅ " + undone + " कॉन्टैक्ट्स बिल्कुल पहले जैसे वापस आ गए!");
+                                    loadContactsAsync();
+                                    refreshHomeCounts.run();
+                                });
+                            } catch (Exception e) {
+                                runOnUiThread(() -> {
+                                    pbSettings.setVisibility(View.GONE);
+                                    tvSettingsProgress.setText("❌ Error: " + e.getMessage());
+                                });
+                            }
+                        });
+                    })
+                    .setNegativeButton("रद्द करें", null)
+                    .show();
+        });
 
         dialog.findViewById(R.id.btnFirebasePush).setOnClickListener(v -> {
             String url = etFirebaseUrl.getText().toString().trim();

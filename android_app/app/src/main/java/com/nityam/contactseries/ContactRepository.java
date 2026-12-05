@@ -641,22 +641,21 @@ public class ContactRepository {
         for (int i = 0; i < toUndo.size(); i++) {
             HistoryEntry he = toUndo.get(i);
             if (CAT_DELETED_DUP.equals(he.category)) {
-                // Re-create the deleted duplicate contact back on the phone
-                ArrayList<ContentProviderOperation> insertOps = new ArrayList<>();
-                insertOps.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                int rawOpIdx = ops.size();
+                ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
                         .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
                         .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
                         .build());
-                insertOps.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawOpIdx)
                         .withValue(ContactsContract.Data.MIMETYPE,
                                 ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
                         .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME,
                                 "(नाम खाली)".equals(he.oldName) ? "" : he.oldName)
                         .build());
                 if (he.phone != null && !he.phone.isEmpty()) {
-                    insertOps.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                            .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                            .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawOpIdx)
                             .withValue(ContactsContract.Data.MIMETYPE,
                                     ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
                             .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, he.phone)
@@ -664,23 +663,20 @@ public class ContactRepository {
                                     ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
                             .build());
                 }
-                cr.applyBatch(ContactsContract.AUTHORITY, insertOps);
                 undoneRawIds.add(he.rawContactId);
                 done++;
-                if (listener != null) listener.onProgress(done, toUndo.size());
-                continue;
+            } else {
+                ContactItem target = he.rawContactId > 0 ? byRawId.get(he.rawContactId) : byContactId.get(he.contactId);
+                if (target != null && !target.rawContactIds.isEmpty() && he.oldName != null && !he.oldName.equals("(नया नंबर)")) {
+                    addUpdateNameOpsForContact(ops, target.rawContactIds, he.oldName, rawIdsWithName);
+                    target.displayName = he.oldName;
+                    target.previousName = "";
+                    undoneRawIds.add(target.primaryRawId);
+                    done++;
+                }
             }
 
-            ContactItem target = he.rawContactId > 0 ? byRawId.get(he.rawContactId) : byContactId.get(he.contactId);
-            if (target != null && !target.rawContactIds.isEmpty() && he.oldName != null && !he.oldName.equals("(नया नंबर)")) {
-                addUpdateNameOpsForContact(ops, target.rawContactIds, he.oldName, rawIdsWithName);
-                target.displayName = he.oldName;
-                target.previousName = "";
-                undoneRawIds.add(target.primaryRawId);
-                done++;
-            }
-
-            if (ops.size() >= 40 || i == toUndo.size() - 1) {
+            if (ops.size() >= 36 || i == toUndo.size() - 1) {
                 if (!ops.isEmpty()) {
                     cr.applyBatch(ContactsContract.AUTHORITY, ops);
                     ops.clear();
