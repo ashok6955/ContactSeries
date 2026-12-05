@@ -115,7 +115,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Fraud CTM कस्टमर देखें और Undo करें →"
+                    android:text="फ्रॉड कस्टमर 1, 2, 3... देखें और Undo करें →"
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -145,7 +145,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Group CTM कस्टमर देखें और Undo करें →"
+                    android:text="ग्रुप सीटीएम 1, 2, 3... देखें और Undo करें →"
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
