@@ -23,13 +23,16 @@ public class AutoSyncJobService extends JobService {
         for (JobInfo j : js.getAllPendingJobs()) {
             if (j.getId() == JOB_ID) return;
         }
-        ComponentName cn = new ComponentName(context, AutoSyncJobService.class);
-        JobInfo info = new JobInfo.Builder(JOB_ID, cn)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPersisted(true)
-                .setPeriodic(15 * 60 * 1000L) // Every 15 minutes even when app is closed
-                .build();
-        js.schedule(info);
+        try {
+            ComponentName cn = new ComponentName(context, AutoSyncJobService.class);
+            JobInfo info = new JobInfo.Builder(JOB_ID, cn)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPersisted(true)
+                    .setPeriodic(15 * 60 * 1000L) // Every 15 minutes even when app is closed
+                    .build();
+            js.schedule(info);
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
