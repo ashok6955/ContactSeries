@@ -170,15 +170,21 @@ public class ContactRepository {
         if (digits.isEmpty()) return "";
 
         String d10 = "";
+        boolean explicitIndiaPrefix = false;
         if (trimmed.startsWith("+")) {
-            // Only +91 (12 digits total: 91 + 10-digit Indian number) is allowed
-            if (digits.startsWith("91") && digits.length() == 12) {
+            // Only +91 (91 + 10 digits, or 91 + 0 + 10 digits) is allowed
+            if (digits.startsWith("910") && digits.length() == 13) {
+                d10 = digits.substring(3);
+                explicitIndiaPrefix = true;
+            } else if (digits.startsWith("91") && digits.length() == 12) {
                 d10 = digits.substring(2);
+                explicitIndiaPrefix = true;
             } else {
                 return "";
             }
         } else if (digits.length() == 12 && digits.startsWith("91")) {
             d10 = digits.substring(2);
+            explicitIndiaPrefix = true;
         } else if (digits.length() == 11 && digits.startsWith("0")) {
             d10 = digits.substring(1);
         } else if (digits.length() == 10) {
@@ -189,7 +195,11 @@ public class ContactRepository {
 
         if (d10.length() != 10) return "";
         char first = d10.charAt(0);
-        if (first < '6' || first > '9') return "";
+        if (explicitIndiaPrefix) {
+            if (first < '1' || first > '9') return "";
+        } else {
+            if (first < '6' || first > '9') return "";
+        }
         return d10;
     }
 
