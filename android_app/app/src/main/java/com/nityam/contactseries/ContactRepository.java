@@ -74,6 +74,7 @@ public class ContactRepository {
 
     private final Context context;
     private final SharedPreferences prefs;
+    private final OneDriveManager oneDrive;
 
     public interface ProgressListener {
         void onProgress(int done, int total);
@@ -100,6 +101,11 @@ public class ContactRepository {
     public ContactRepository(Context context) {
         this.context = context.getApplicationContext();
         this.prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.oneDrive = new OneDriveManager(this.context);
+    }
+
+    public OneDriveManager getOneDrive() {
+        return oneDrive;
     }
 
     public String getFirebaseUrl() {
@@ -890,6 +896,36 @@ public class ContactRepository {
                 try { syncToFirebase(fbUrl); } catch (Exception ignored) {}
             }).start();
         }
+
+        // Background auto-sync to OneDrive if connected
+        if (oneDrive.isConnected()) {
+            final int cnt = list.size();
+            new Thread(() -> {
+                try { oneDrive.uploadBackup(bytes, cnt); } catch (Exception ignored) {}
+            }).start();
+        }
+    }
+
+    public int syncToOneDriveNow() throws Exception {
+        List<HistoryEntry> list = loadHistory();
+        File f = getInternalHistoryFile();
+        byte[] bytes = "[]".getBytes(StandardCharsets.UTF_8);
+        if (f.exists()) {
+            try (FileInputStream fis = new FileInputStream(f)) {
+                byte[] buf = new byte[(int) f.length()];
+                int read = fis.read(buf);
+                if (read > 0) bytes = buf;
+            }
+        }
+        oneDrive.uploadBackup(bytes, list.size());
+        return list.size();
+    }
+
+    public int restoreFromOneDrive() throws Exception {
+        String json = oneDrive.downloadBackup();
+        List<HistoryEntry> imported = parseHistoryJson(json);
+        saveHistoryList(imported);
+        return imported.size();
     }
 
     private void savePermanentDownloadsCopy(byte[] bytes) {

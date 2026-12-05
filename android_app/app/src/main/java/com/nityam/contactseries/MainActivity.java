@@ -158,6 +158,24 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         Uri data = intent.getData();
         if (data == null) return;
 
+        if ("contactseries".equalsIgnoreCase(data.getScheme()) && "auth".equalsIgnoreCase(data.getHost())) {
+            executor.execute(() -> {
+                try {
+                    repo.getOneDrive().handleAuthRedirect(data);
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, "✅ OneDrive जुड़ गया! अब हर एडिट पर ऑटो-बैकअप होगा।", Toast.LENGTH_LONG).show();
+                        if (activeSettingsDialog != null && activeSettingsDialog.isShowing()) {
+                            activeSettingsDialog.dismiss();
+                            showHistoryDialog();
+                        }
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(this, "OneDrive Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            });
+            return;
+        }
+
         if ("tel".equalsIgnoreCase(data.getScheme())) {
             pendingLookupPhone = ContactRepository.normalizePhone(data.getSchemeSpecificPart());
             return;
@@ -416,6 +434,11 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         Button btnFirebaseLogs = dialog.findViewById(R.id.btnFirebaseLogs);
         etFirebaseUrl.setText(repo.getFirebaseUrl());
 
+        TextView tvOneDriveStatus = dialog.findViewById(R.id.tvOneDriveStatus);
+        EditText etOneDriveClientId = dialog.findViewById(R.id.etOneDriveClientId);
+        Button btnOneDriveLogs = dialog.findViewById(R.id.btnOneDriveLogs);
+        etOneDriveClientId.setText(repo.getOneDrive().getClientId());
+
         Button btnSelectAll = dialog.findViewById(R.id.btnHistSelectAll);
         Button btnUndoSel = dialog.findViewById(R.id.btnHistUndoSel);
         Button btnUndoAll = dialog.findViewById(R.id.btnHistUndoAll);
@@ -447,6 +470,10 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             tvBoxDeletedTitle.setText("🗑️ Deleted Duplicates (" + dCnt + ")");
             tvBoxDuplicatesTitle.setText("🔁 Duplicate Numbers (" + dups.size() + " नंबर • " + extraCopies + " एक्स्ट्रा)");
             btnFirebaseLogs.setText("🕒 Backup Upload History देखें (" + repo.loadFirebaseLogs().size() + ")");
+            boolean odConn = repo.getOneDrive().isConnected();
+            tvOneDriveStatus.setText(odConn ? "☁️ OneDrive Auto-Backup (Connected ✅)" : "☁️ OneDrive Auto-Backup (Not Connected)");
+            tvOneDriveStatus.setTextColor(odConn ? 0xFF4ADE80 : 0xFF38BDF8);
+            btnOneDriveLogs.setText("🕒 OneDrive Upload History (" + repo.getOneDrive().loadLogs().size() + ")");
         };
 
         Runnable refreshDuplicatesList = () -> {
@@ -605,6 +632,52 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             }
             new AlertDialog.Builder(this)
                     .setTitle("🕒 Firebase Backup Upload History")
+                    .setItems(logs.toArray(new String[0]), null)
+                    .setNegativeButton("बंद करें", null)
+                    .show();
+        });
+
+        dialog.findViewById(R.id.btnOneDriveConnect).setOnClickListener(v -> {
+            try {
+                repo.getOneDrive().startBrowserLogin(this, etOneDriveClientId.getText().toString());
+            } catch (Exception e) {
+                Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+
+        dialog.findViewById(R.id.btnOneDrivePush).setOnClickListener(v -> executor.execute(() -> {
+            try {
+                int cnt = repo.syncToOneDriveNow();
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "☁️ " + cnt + " कॉन्टैक्ट्स OneDrive पर सेव हो गए!", Toast.LENGTH_LONG).show();
+                    refreshHomeCounts.run();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "OneDrive Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }));
+
+        dialog.findViewById(R.id.btnOneDrivePull).setOnClickListener(v -> executor.execute(() -> {
+            try {
+                int cnt = repo.restoreFromOneDrive();
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "✅ OneDrive से " + cnt + " कॉन्टैक्ट्स Restore हो गए!", Toast.LENGTH_LONG).show();
+                    updateHeaderStats();
+                    refreshHomeCounts.run();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "OneDrive Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }));
+
+        btnOneDriveLogs.setOnClickListener(v -> {
+            List<String> logs = repo.getOneDrive().loadLogs();
+            if (logs.isEmpty()) {
+                Toast.makeText(this, "अभी तक कोई OneDrive अपलोड नहीं हुआ है", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("🕒 OneDrive Upload History")
                     .setItems(logs.toArray(new String[0]), null)
                     .setNegativeButton("बंद करें", null)
                     .show();
