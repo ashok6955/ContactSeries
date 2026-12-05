@@ -287,6 +287,15 @@
         android:textSize="12sp"
         android:visibility="gone" />
 
+    <TextView
+        android:id="@+id/tvDupStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textColor="#FBBF24"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
     <!-- Contacts List -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvContacts"

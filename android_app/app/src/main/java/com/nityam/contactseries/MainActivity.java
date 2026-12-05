@@ -56,7 +56,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService syncExecutor = Executors.newSingleThreadExecutor();
 
-    private TextView tvStats, tvStatus;
+    private TextView tvStats, tvStatus, tvDupStatus;
     private EditText etSearch, etFraudPhone;
     private Button btnModeNormal, btnModeFraud, btnModeGroup, btnPasteSave, btnEditSelected, btnHistory;
     private Button btnSel1, btnSel5, btnSelAll;
@@ -80,6 +80,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         repo = new ContactRepository(this);
         tvStats = findViewById(R.id.tvStats);
         tvStatus = findViewById(R.id.tvStatus);
+        tvDupStatus = findViewById(R.id.tvDupStatus);
         etSearch = findViewById(R.id.etSearch);
         etFraudPhone = findViewById(R.id.etFraudPhone);
         btnModeNormal = findViewById(R.id.btnModeNormal);
@@ -396,12 +397,22 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                     runOnUiThread(() -> {
                         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                         tvStatus.setVisibility(View.VISIBLE);
-                        tvStatus.setText("🧹 डबल नंबर चेक + 🔄 4-Phone Sync चल रहा है...");
+                        tvStatus.setText("🔄 नया सिंक: चालू हो रहा है...");
+                        tvDupStatus.setVisibility(View.VISIBLE);
+                        tvDupStatus.setText("🧹 डबल/अमान्य साफ: सिंक के साथ चालू...");
                     });
                     try {
                         List<ContactItem> working = new ArrayList<>(loaded);
                         ContactRepository.SyncResult sr = repo.autoFourPhoneSync(working, msg ->
-                                runOnUiThread(() -> tvStatus.setText(msg)));
+                                runOnUiThread(() -> tvStatus.setText("🔄 सिंक: " + msg)));
+                        runOnUiThread(() -> {
+                            tvStatus.setVisibility(View.VISIBLE);
+                            if (sr.renamedLocally > 0 || sr.addedLocally > 0 || sr.pushedToMaster > 0) {
+                                tvStatus.setText("🔄 सिंक: ✅ " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े, " + sr.pushedToMaster + " भेजे");
+                            } else {
+                                tvStatus.setText("🔄 सिंक: ✅ सब अप-टू-डेट (नए नंबर पर नज़र जारी)");
+                            }
+                        });
                         if ((sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
                             List<ContactItem> midRefreshed = repo.loadAllContacts();
                             working = new ArrayList<>(midRefreshed);
@@ -422,16 +433,33 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                                 applyFilter();
                             });
                         }
+                        final List<ContactItem> workingRef = working;
                         final long dupStartMs = System.currentTimeMillis();
-                        int dupCleaned = repo.cleanAllDuplicates(working, (d, t) -> {
+                        int dupCleaned = repo.cleanAllDuplicates(workingRef, (d, t) -> {
                             long elapsedSec = Math.max(1L, (System.currentTimeMillis() - dupStartMs) / 1000L);
                             String etaText = "";
                             if (d >= 50 && t > d) {
                                 long remSec = ((long) (t - d) * elapsedSec) / d;
                                 etaText = remSec >= 60 ? (" (~" + ((remSec + 59) / 60) + " min बाकी)") : (" (~" + remSec + " sec बाकी)");
                             }
-                            final String msg = "🧹 डबल साफ: " + d + " / " + t + etaText;
-                            runOnUiThread(() -> tvStatus.setText(msg));
+                            final String msg = "🧹 डबल/गलत नंबर साफ: " + d + " / " + t + etaText;
+                            runOnUiThread(() -> {
+                                tvDupStatus.setVisibility(View.VISIBLE);
+                                tvDupStatus.setText(msg);
+                            });
+                        }, () -> {
+                            try {
+                                runOnUiThread(() -> tvStatus.setText("🔄 सिंक: नए कॉन्टैक्ट चेक हो रहे हैं..."));
+                                ContactRepository.SyncResult midSr = repo.autoFourPhoneSync(workingRef, null);
+                                runOnUiThread(() -> {
+                                    if (midSr.renamedLocally > 0 || midSr.addedLocally > 0 || midSr.pushedToMaster > 0) {
+                                        tvStatus.setText("🔄 सिंक: ✅ +" + midSr.addedLocally + " नए, " + midSr.renamedLocally + " अपडेट (साथ-साथ चालू)");
+                                    } else {
+                                        tvStatus.setText("🔄 सिंक: ✅ लाइव चालू (कोई नया बदलाव नहीं)");
+                                    }
+                                });
+                            } catch (Exception ignored) {
+                            }
                         });
                         if ((dupCleaned > 0 || sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
                             List<ContactItem> refreshed = repo.loadAllContacts();
@@ -452,13 +480,17 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                                 tvStats.setText(refStats);
                                 applyFilter();
                                 tvStatus.setVisibility(View.VISIBLE);
-                                tvStatus.setText("✅ Auto: " + dupCleaned + " डबल साफ, " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े!");
+                                tvStatus.setText("🔄 सिंक: ✅ पूरा (" + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े)");
+                                tvDupStatus.setVisibility(View.VISIBLE);
+                                tvDupStatus.setText("🧹 डबल/गलत नंबर साफ: ✅ " + dupCleaned + " साफ हुए");
                             });
                         } else {
                             runOnUiThread(() -> {
                                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                                 tvStatus.setVisibility(View.VISIBLE);
-                                tvStatus.setText("✅ सब अप-टू-डेट है (0 डबल • " + sr.pushedToMaster + " भेजे)");
+                                tvStatus.setText("🔄 सिंक: ✅ सब अप-टू-डेट है (" + sr.pushedToMaster + " भेजे)");
+                                tvDupStatus.setVisibility(View.VISIBLE);
+                                tvDupStatus.setText("🧹 डबल/गलत नंबर साफ: ✅ 0 मिले");
                             });
                         }
                     } catch (Exception e) {

@@ -607,6 +607,10 @@ public class ContactRepository {
 
     /** Clean all duplicate phone numbers across the entire contact list safely with backup. */
     public int cleanAllDuplicates(List<ContactItem> allContacts, ProgressListener listener) throws Exception {
+        return cleanAllDuplicates(allContacts, listener, null);
+    }
+
+    public int cleanAllDuplicates(List<ContactItem> allContacts, ProgressListener listener, Runnable periodicSyncHook) throws Exception {
         Map<String, ContactItem> keeperByPhone = new HashMap<>();
         List<ContactItem> duplicates = new ArrayList<>();
 
@@ -689,6 +693,12 @@ public class ContactRepository {
             }
             done = end;
             if (listener != null) listener.onProgress(done, duplicates.size());
+            if (periodicSyncHook != null && (done % 500 == 0) && end < duplicates.size()) {
+                try {
+                    periodicSyncHook.run();
+                } catch (Exception ignored) {
+                }
+            }
         }
 
         allContacts.removeAll(duplicates);
