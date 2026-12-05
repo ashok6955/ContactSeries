@@ -500,9 +500,14 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
             for (ContactItem item : snap) {
                 boolean tagged = item.isTagged();
-                if (tagged) doneCnt++; else pendingCnt++;
+                boolean manualOrNonIndian = item.phoneNorm.isEmpty() || repo.isManualProtected(item);
+                if (tagged) {
+                    doneCnt++;
+                } else if (!manualOrNonIndian) {
+                    pendingCnt++;
+                }
 
-                if ("PENDING".equals(currentFilter) && tagged) continue;
+                if ("PENDING".equals(currentFilter) && (tagged || manualOrNonIndian)) continue;
                 if ("DONE".equals(currentFilter) && !tagged) continue;
 
                 if (q.isEmpty()) {
@@ -625,8 +630,39 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         String nextCode = repo.peekNextCode(allContacts, activeMode);
         new AlertDialog.Builder(this)
                 .setTitle("कन्फर्म करें")
-                .setMessage((item.displayName.isEmpty() ? item.phone : item.displayName) + " को " + nextCode + " में बदलें?\n(डबल नंबर होगा तो बैकअप रखकर साफ हो जाएगा)")
-                .setPositiveButton("हाँ, सेव करें", (d, w) -> executeUpdate(Collections.singletonList(item), activeMode))
+                .setMessage((item.displayName.isEmpty() ? item.phone : item.displayName) + " को " + nextCode + " में बदलें?\n(या 'मैन्युअल नाम' चुनें — ऐप इसे कभी नहीं छेड़ेगा)")
+                .setPositiveButton("हाँ, " + nextCode + " सेव करें", (d, w) -> executeUpdate(Collections.singletonList(item), activeMode))
+                .setNeutralButton("✍️ मैन्युअल नाम", (d, w) -> showManualNameDialog(item))
+                .setNegativeButton("रद्द करें", null)
+                .show();
+    }
+
+    private void showManualNameDialog(ContactItem item) {
+        EditText input = new EditText(this);
+        input.setHint("जैसे: Dubai Client या Vishal");
+        if (!item.displayName.isEmpty()) {
+            input.setText(item.displayName);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("✍️ मैन्युअल नाम सेव करें")
+                .setMessage("नंबर: " + item.phone + "\nयह नाम सेव होने के बाद ऐप इसे ऑटो-सिंक या डिलीट में कभी नहीं छेड़ेगा।")
+                .setView(input)
+                .setPositiveButton("सेव करें", (d, w) -> {
+                    String newName = input.getText().toString().trim();
+                    if (newName.isEmpty()) return;
+                    executor.execute(() -> {
+                        try {
+                            repo.saveManualContactName(item, newName);
+                            runOnUiThread(() -> {
+                                tvStatus.setVisibility(View.VISIBLE);
+                                tvStatus.setText("✋ मैन्युअल सेव: " + newName + " (सुरक्षित)");
+                                applyFilter();
+                            });
+                        } catch (Exception e) {
+                            runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                        }
+                    });
+                })
                 .setNegativeButton("रद्द करें", null)
                 .show();
     }

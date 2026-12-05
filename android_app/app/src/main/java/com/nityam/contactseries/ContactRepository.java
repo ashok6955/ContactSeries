@@ -165,11 +165,84 @@ public class ContactRepository {
 
     public static String normalizePhone(String raw) {
         if (raw == null) return "";
-        String digits = raw.replaceAll("\\D", "");
-        if (digits.length() >= 10) {
-            return digits.substring(digits.length() - 10);
+        String trimmed = raw.trim();
+        String digits = trimmed.replaceAll("\\D", "");
+        if (digits.isEmpty()) return "";
+
+        String d10 = "";
+        if (trimmed.startsWith("+")) {
+            // Only +91 (12 digits total: 91 + 10-digit Indian number) is allowed
+            if (digits.startsWith("91") && digits.length() == 12) {
+                d10 = digits.substring(2);
+            } else {
+                return "";
+            }
+        } else if (digits.length() == 12 && digits.startsWith("91")) {
+            d10 = digits.substring(2);
+        } else if (digits.length() == 11 && digits.startsWith("0")) {
+            d10 = digits.substring(1);
+        } else if (digits.length() == 10) {
+            d10 = digits;
+        } else {
+            return "";
         }
-        return digits;
+
+        if (d10.length() != 10) return "";
+        char first = d10.charAt(0);
+        if (first < '6' || first > '9') return "";
+        return d10;
+    }
+
+    public static boolean isDigitsOnlyOrEmptyName(String name) {
+        if (name == null) return true;
+        String t = name.trim();
+        if (t.isEmpty() || "(नाम खाली)".equals(t)) return true;
+        String stripped = t.replaceAll("[\\s+\\-().]", "");
+        if (stripped.isEmpty()) return true;
+        for (int i = 0; i < stripped.length(); i++) {
+            char c = stripped.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
+    public boolean isManualProtected(ContactItem item) {
+        if (item == null) return false;
+        if (!item.phoneNorm.isEmpty()) {
+            Set<String> manualSet = prefs.getStringSet("manual_phones", Collections.emptySet());
+            if (manualSet.contains(item.phoneNorm)) return true;
+        } else if (!item.phone.trim().isEmpty()) {
+            // Foreign / <10-digit / non-Indian number with a real manual name -> protected
+            if (!item.isTagged() && !isDigitsOnlyOrEmptyName(item.displayName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void markPhoneManual(String phoneNorm) {
+        if (phoneNorm == null || phoneNorm.isEmpty()) return;
+        Set<String> set = new HashSet<>(prefs.getStringSet("manual_phones", Collections.emptySet()));
+        set.add(phoneNorm);
+        prefs.edit().putStringSet("manual_phones", set).apply();
+    }
+
+    public void saveManualContactName(ContactItem item, String customName) throws Exception {
+        if (item == null || customName == null || customName.trim().isEmpty()) return;
+        String cleanName = customName.trim();
+        ContentResolver cr = context.getContentResolver();
+        Set<Long> rawIdsWithName = loadRawIdsWithStructuredName();
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        addUpdateNameOpsForContact(ops, item.rawContactIds, cleanName, rawIdsWithName);
+        if (!ops.isEmpty()) {
+            cr.applyBatch(ContactsContract.AUTHORITY, ops);
+        }
+        String old = item.displayName == null ? "" : item.displayName;
+        if (item.previousName.isEmpty() && !old.isEmpty()) {
+            item.previousName = old;
+        }
+        item.displayName = cleanName;
+        markPhoneManual(item.phoneNorm);
     }
 
     public List<ContactItem> loadAllContacts() {
@@ -538,7 +611,14 @@ public class ContactRepository {
         List<ContactItem> duplicates = new ArrayList<>();
 
         for (ContactItem c : allContacts) {
-            if (c.phoneNorm.isEmpty()) continue;
+            if (c.phoneNorm.isEmpty()) {
+                // Non-Indian / <10-digit / foreign number:
+                // Delete ONLY if it was auto-tagged (Khata/Fraud/Group) or has no manual name (empty / digits-only)
+                if (!c.phone.trim().isEmpty() && (c.isTagged() || isDigitsOnlyOrEmptyName(c.displayName))) {
+                    duplicates.add(c);
+                }
+                continue;
+            }
             ContactItem existing = keeperByPhone.get(c.phoneNorm);
             if (existing == null) {
                 keeperByPhone.put(c.phoneNorm, c);
@@ -619,7 +699,7 @@ public class ContactRepository {
     public String markPastedNumber(String rawPhone, List<ContactItem> allContacts, String category) throws Exception {
         String norm = normalizePhone(rawPhone);
         if (norm.isEmpty()) {
-            throw new IllegalArgumentException("सही फ़ोन नंबर डालें");
+            throw new IllegalArgumentException("सिर्फ 10 अंकों का भारतीय मोबाइल नंबर डालें");
         }
 
         List<ContactItem> matches = new ArrayList<>();
@@ -1072,7 +1152,24 @@ public class ContactRepository {
         String rawJson = sb.toString().trim();
         JSONObject master = (rawJson.isEmpty() || "null".equals(rawJson)) ? new JSONObject() : new JSONObject(rawJson);
 
-        // 1. Index local contacts by phoneNorm
+        // 1. Clean any non-Indian (<10-digit / foreign) keys from shared_master
+        JSONObject patchPayload = new JSONObject();
+        List<String> invalidMasterKeys = new ArrayList<>();
+        java.util.Iterator<String> mKeys = master.keys();
+        while (mKeys.hasNext()) {
+            String mk = mKeys.next();
+            JSONObject obj = master.optJSONObject(mk);
+            String mp = obj != null ? obj.optString("phone", mk) : mk;
+            if (normalizePhone(mk).isEmpty() || normalizePhone(mp).isEmpty()) {
+                invalidMasterKeys.add(mk);
+            }
+        }
+        for (String badKey : invalidMasterKeys) {
+            patchPayload.put(badKey, JSONObject.NULL);
+            master.remove(badKey);
+        }
+
+        // 2. Index local valid 10-digit Indian contacts by phoneNorm
         Map<String, ContactItem> localByPhone = new HashMap<>();
         for (ContactItem c : allContacts) {
             if (!c.phoneNorm.isEmpty() && !localByPhone.containsKey(c.phoneNorm)) {
@@ -1080,12 +1177,12 @@ public class ContactRepository {
             }
         }
 
-        // 2. Find local contacts that should be pushed to shared_master
-        JSONObject patchPayload = new JSONObject();
+        // 3. Find local contacts that should be pushed to shared_master
         long nowMs = System.currentTimeMillis();
         for (Map.Entry<String, ContactItem> e : localByPhone.entrySet()) {
             String phoneNorm = e.getKey();
             ContactItem local = e.getValue();
+            if (isManualProtected(local)) continue;
             String localName = local.displayName == null ? "" : local.displayName.trim();
             if (localName.isEmpty()) continue;
 
@@ -1157,15 +1254,17 @@ public class ContactRepository {
         while (keys.hasNext()) {
             scanned++;
             String phoneNorm = keys.next();
+            if (normalizePhone(phoneNorm).isEmpty()) continue;
             JSONObject obj = master.optJSONObject(phoneNorm);
             if (obj == null) continue;
             String masterName = obj.optString("name", "").trim();
             String masterPhone = obj.optString("phone", phoneNorm).trim();
             String srcDevice = obj.optString("sourceDevice", "Cloud");
-            if (masterName.isEmpty()) continue;
+            if (masterName.isEmpty() || normalizePhone(masterPhone).isEmpty()) continue;
 
             ContactItem local = localByPhone.get(phoneNorm);
             if (local != null) {
+                if (isManualProtected(local)) continue;
                 String localName = local.displayName == null ? "" : local.displayName.trim();
                 if (!masterName.equals(localName) && (isTaggedName(masterName) || localName.isEmpty())) {
                     addUpdateNameOpsForContact(ops, local.rawContactIds, masterName, rawIdsWithName);
