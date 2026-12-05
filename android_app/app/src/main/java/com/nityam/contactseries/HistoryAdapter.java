@@ -48,7 +48,13 @@ public class HistoryAdapter extends RecyclerView.Adapter<HistoryAdapter.VH> {
         ContactRepository.HistoryEntry he = visible.get(position);
         String oldDisp = (he.oldName == null || he.oldName.isEmpty()) ? "(खाली)" : he.oldName;
         h.tvNames.setText(he.newName + "  ←  " + oldDisp);
-        h.tvNames.setTextColor("FRAUD".equals(he.category) ? 0xFFF87171 : 0xFF4ADE80);
+        if (ContactRepository.CAT_FRAUD.equals(he.category)) {
+            h.tvNames.setTextColor(0xFFF87171);
+        } else if (ContactRepository.CAT_GROUP.equals(he.category)) {
+            h.tvNames.setTextColor(0xFF38BDF8);
+        } else {
+            h.tvNames.setTextColor(0xFF4ADE80);
+        }
         h.tvMeta.setText(he.phone + "  •  " + he.time);
 
         h.cbSel.setOnCheckedChangeListener(null);

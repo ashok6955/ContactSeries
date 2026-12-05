@@ -50,6 +50,8 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.VH> {
         h.tvName.setText(item.displayName.isEmpty() ? "(नाम खाली)" : item.displayName);
         if (item.isFraud()) {
             h.tvName.setTextColor(0xFFF87171);
+        } else if (item.isGroup()) {
+            h.tvName.setTextColor(0xFF38BDF8);
         } else if (item.isSeries()) {
             h.tvName.setTextColor(0xFF4ADE80);
         } else {

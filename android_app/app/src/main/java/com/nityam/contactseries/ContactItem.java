@@ -33,7 +33,11 @@ public class ContactItem {
         return displayName.trim().matches("^Fraud CTM \\d+$");
     }
 
-    public boolean isSeriesOrFraud() {
-        return isSeries() || isFraud();
+    public boolean isGroup() {
+        return displayName.trim().matches("^Group CTM \\d+$");
+    }
+
+    public boolean isTagged() {
+        return isSeries() || isFraud() || isGroup();
     }
 }

@@ -2,9 +2,14 @@ package com.nityam.contactseries;
 
 import android.content.ContentProviderOperation;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.provider.ContactsContract;
+import android.provider.MediaStore;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -13,7 +18,9 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -30,9 +37,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ContactRepository {
+    public static final String CAT_SERIES = "SERIES";
+    public static final String CAT_FRAUD = "FRAUD";
+    public static final String CAT_GROUP = "GROUP";
+
     private static final String HISTORY_FILE = "edit_history.json";
+    private static final String PUBLIC_BACKUP_NAME = "ContactSeries_Permanent_Backup.json";
+
     private static final Pattern S_PATTERN = Pattern.compile("^S(\\d+)$");
     private static final Pattern FRAUD_PATTERN = Pattern.compile("^Fraud CTM (\\d+)$");
+    private static final Pattern GROUP_PATTERN = Pattern.compile("^Group CTM (\\d+)$");
 
     private static final Set<String> READ_ONLY_ACCOUNTS = new HashSet<>(Arrays.asList(
             "com.whatsapp",
@@ -59,7 +73,7 @@ public class ContactRepository {
         public String newName;
         public String phone;
         public String time;
-        public String category; // "SERIES" or "FRAUD"
+        public String category; // SERIES, FRAUD, GROUP
         public boolean selected;
     }
 
@@ -75,10 +89,11 @@ public class ContactRepository {
         return n;
     }
 
-    public Set<Integer> getUsedSNumbers(List<ContactItem> contacts) {
+    public Set<Integer> getUsedNumbers(List<ContactItem> contacts, String category) {
+        Pattern p = CAT_FRAUD.equals(category) ? FRAUD_PATTERN : (CAT_GROUP.equals(category) ? GROUP_PATTERN : S_PATTERN);
         Set<Integer> used = new HashSet<>();
         for (ContactItem c : contacts) {
-            Matcher m = S_PATTERN.matcher(c.displayName.trim());
+            Matcher m = p.matcher(c.displayName.trim());
             if (m.matches()) {
                 try {
                     used.add(Integer.parseInt(m.group(1)));
@@ -89,26 +104,11 @@ public class ContactRepository {
         return used;
     }
 
-    public Set<Integer> getUsedFraudNumbers(List<ContactItem> contacts) {
-        Set<Integer> used = new HashSet<>();
-        for (ContactItem c : contacts) {
-            Matcher m = FRAUD_PATTERN.matcher(c.displayName.trim());
-            if (m.matches()) {
-                try {
-                    used.add(Integer.parseInt(m.group(1)));
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
-        return used;
-    }
-
-    public String peekNextSCode(List<ContactItem> contacts) {
-        return "S" + nextAvailableNumber(getUsedSNumbers(contacts));
-    }
-
-    public String peekNextFraudCode(List<ContactItem> contacts) {
-        return "Fraud CTM " + nextAvailableNumber(getUsedFraudNumbers(contacts));
+    public String peekNextCode(List<ContactItem> contacts, String category) {
+        int next = nextAvailableNumber(getUsedNumbers(contacts, category));
+        if (CAT_FRAUD.equals(category)) return "Fraud CTM " + next;
+        if (CAT_GROUP.equals(category)) return "Group CTM " + next;
+        return "S" + next;
     }
 
     public static String normalizePhone(String raw) {
@@ -120,10 +120,6 @@ public class ContactRepository {
         return digits;
     }
 
-    /**
-     * Load every individual writable/Google RawContact (matching Google Contacts count ~24,069,
-     * including duplicates and contacts without a phone number).
-     */
     public List<ContactItem> loadAllContacts() {
         ContentResolver cr = context.getContentResolver();
 
@@ -148,9 +144,7 @@ public class ContactRepository {
                     if (accType != null && READ_ONLY_ACCOUNTS.contains(accType)) {
                         continue;
                     }
-                    long rid = rc.getLong(idxRaw);
-                    long cid = rc.getLong(idxCid);
-                    rawToContact.put(rid, cid);
+                    rawToContact.put(rc.getLong(idxRaw), rc.getLong(idxCid));
                 }
             }
         }
@@ -267,19 +261,14 @@ public class ContactRepository {
         }
     }
 
-    public int applySeriesToContacts(List<ContactItem> allContacts, List<ContactItem> targets, boolean isFraud, ProgressListener listener) throws Exception {
+    public int applyCategoryToContacts(List<ContactItem> allContacts, List<ContactItem> targets, String category, ProgressListener listener) throws Exception {
         ContentResolver cr = context.getContentResolver();
 
         List<ContactItem> eligible = new ArrayList<>();
         for (ContactItem item : targets) {
-            if (!isFraud && item.isSeries()) {
-                item.selected = false;
-                continue;
-            }
-            if (isFraud && item.isFraud()) {
-                item.selected = false;
-                continue;
-            }
+            if (CAT_SERIES.equals(category) && item.isSeries()) { item.selected = false; continue; }
+            if (CAT_FRAUD.equals(category) && item.isFraud()) { item.selected = false; continue; }
+            if (CAT_GROUP.equals(category) && item.isGroup()) { item.selected = false; continue; }
             if (!item.rawContactIds.isEmpty()) {
                 eligible.add(item);
             }
@@ -288,7 +277,7 @@ public class ContactRepository {
         int total = eligible.size();
         if (total == 0) return 0;
 
-        Set<Integer> usedNums = isFraud ? getUsedFraudNumbers(allContacts) : getUsedSNumbers(allContacts);
+        Set<Integer> usedNums = getUsedNumbers(allContacts, category);
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
 
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
@@ -301,7 +290,10 @@ public class ContactRepository {
             int nextNum = nextAvailableNumber(usedNums);
             usedNums.add(nextNum);
 
-            String newName = isFraud ? ("Fraud CTM " + nextNum) : ("S" + nextNum);
+            String newName = CAT_FRAUD.equals(category)
+                    ? ("Fraud CTM " + nextNum)
+                    : (CAT_GROUP.equals(category) ? ("Group CTM " + nextNum) : ("S" + nextNum));
+
             addUpdateNameOpsForContact(ops, item.rawContactIds, newName);
 
             if (item.previousName.isEmpty() && !oldName.isEmpty()) {
@@ -317,7 +309,7 @@ public class ContactRepository {
             he.newName = newName;
             he.phone = item.phone;
             he.time = nowStr;
-            he.category = isFraud ? "FRAUD" : "SERIES";
+            he.category = category;
             newHistory.add(he);
 
             if (ops.size() >= 40 || i == total - 1) {
@@ -334,7 +326,7 @@ public class ContactRepository {
         return done;
     }
 
-    public String markPastedNumberAsFraud(String rawPhone, List<ContactItem> allContacts) throws Exception {
+    public String markPastedNumber(String rawPhone, List<ContactItem> allContacts, String category) throws Exception {
         String norm = normalizePhone(rawPhone);
         if (norm.isEmpty()) {
             throw new IllegalArgumentException("सही फ़ोन नंबर डालें");
@@ -348,36 +340,37 @@ public class ContactRepository {
             }
         }
 
-        if (match != null && match.isFraud()) {
-            return match.displayName + " (यह पहले से Fraud CTM में है)";
+        if (match != null) {
+            if (CAT_FRAUD.equals(category) && match.isFraud()) return match.displayName + " (पहले से Fraud में है)";
+            if (CAT_GROUP.equals(category) && match.isGroup()) return match.displayName + " (पहले से Group में है)";
         }
 
-        int nextFraud = nextAvailableNumber(getUsedFraudNumbers(allContacts));
-        String fraudName = "Fraud CTM " + nextFraud;
+        int nextNum = nextAvailableNumber(getUsedNumbers(allContacts, category));
+        String assignedName = CAT_FRAUD.equals(category) ? ("Fraud CTM " + nextNum) : ("Group CTM " + nextNum);
         String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
 
         ContentResolver cr = context.getContentResolver();
         if (match != null) {
             String oldName = match.displayName;
             ArrayList<ContentProviderOperation> ops = new ArrayList<>();
-            addUpdateNameOpsForContact(ops, match.rawContactIds, fraudName);
+            addUpdateNameOpsForContact(ops, match.rawContactIds, assignedName);
             cr.applyBatch(ContactsContract.AUTHORITY, ops);
             if (match.previousName.isEmpty() && !oldName.isEmpty()) {
                 match.previousName = oldName;
             }
-            match.displayName = fraudName;
+            match.displayName = assignedName;
 
             HistoryEntry he = new HistoryEntry();
             he.rawContactId = match.primaryRawId;
             he.contactId = match.contactId;
             he.oldName = oldName;
-            he.newName = fraudName;
+            he.newName = assignedName;
             he.phone = match.phone;
             he.time = nowStr;
-            he.category = "FRAUD";
+            he.category = category;
             appendHistory(java.util.Collections.singletonList(he));
 
-            return fraudName + " (मौजूदा कॉन्टैक्ट अपडेट हुआ)";
+            return assignedName + " (मौजूदा कॉन्टैक्ट अपडेट हुआ)";
         } else {
             ArrayList<ContentProviderOperation> ops = new ArrayList<>();
             ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
@@ -388,7 +381,7 @@ public class ContactRepository {
                     .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
                     .withValue(ContactsContract.Data.MIMETYPE,
                             ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
-                    .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, fraudName)
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, assignedName)
                     .build());
             ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                     .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
@@ -404,13 +397,13 @@ public class ContactRepository {
             he.rawContactId = -1;
             he.contactId = -1;
             he.oldName = "(नया नंबर)";
-            he.newName = fraudName;
+            he.newName = assignedName;
             he.phone = rawPhone.trim();
             he.time = nowStr;
-            he.category = "FRAUD";
+            he.category = category;
             appendHistory(java.util.Collections.singletonList(he));
 
-            return fraudName + " (नया फ्रॉड कॉन्टैक्ट सेव हुआ)";
+            return assignedName + " (नया कॉन्टैक्ट सेव हुआ)";
         }
     }
 
@@ -463,30 +456,53 @@ public class ContactRepository {
         return done;
     }
 
+    public File getInternalHistoryFile() {
+        return new File(context.getFilesDir(), HISTORY_FILE);
+    }
+
     public synchronized List<HistoryEntry> loadHistory() {
         List<HistoryEntry> list = new ArrayList<>();
-        File file = new File(context.getFilesDir(), HISTORY_FILE);
+        File file = getInternalHistoryFile();
         if (!file.exists()) return list;
         try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
             StringBuilder sb = new StringBuilder();
             String line;
             while ((line = br.readLine()) != null) sb.append(line);
-            JSONArray arr = new JSONArray(sb.toString());
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                HistoryEntry he = new HistoryEntry();
-                he.rawContactId = o.optLong("rawContactId", -1);
-                he.contactId = o.optLong("contactId", -1);
-                he.oldName = o.optString("oldName", "");
-                he.newName = o.optString("newName", "");
-                he.phone = o.optString("phone", "");
-                he.time = o.optString("time", "");
-                he.category = o.optString("category", he.newName.startsWith("Fraud") ? "FRAUD" : "SERIES");
-                list.add(he);
-            }
+            return parseHistoryJson(sb.toString());
         } catch (Exception ignored) {
         }
         return list;
+    }
+
+    private List<HistoryEntry> parseHistoryJson(String json) throws Exception {
+        List<HistoryEntry> list = new ArrayList<>();
+        JSONArray arr = new JSONArray(json);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            HistoryEntry he = new HistoryEntry();
+            he.rawContactId = o.optLong("rawContactId", -1);
+            he.contactId = o.optLong("contactId", -1);
+            he.oldName = o.optString("oldName", "");
+            he.newName = o.optString("newName", "");
+            he.phone = o.optString("phone", "");
+            he.time = o.optString("time", "");
+            String fallbackCat = he.newName.startsWith("Fraud") ? CAT_FRAUD : (he.newName.startsWith("Group") ? CAT_GROUP : CAT_SERIES);
+            he.category = o.optString("category", fallbackCat);
+            list.add(he);
+        }
+        return list;
+    }
+
+    public int importBackupFromUri(Uri uri) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        try (InputStream is = context.getContentResolver().openInputStream(uri);
+             BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+        }
+        List<HistoryEntry> imported = parseHistoryJson(sb.toString());
+        saveHistoryList(imported);
+        return imported.size();
     }
 
     private synchronized void appendHistory(List<HistoryEntry> entries) {
@@ -511,14 +527,45 @@ public class ContactRepository {
                 o.put("newName", he.newName);
                 o.put("phone", he.phone);
                 o.put("time", he.time);
-                o.put("category", he.category == null ? "SERIES" : he.category);
+                o.put("category", he.category == null ? CAT_SERIES : he.category);
                 arr.put(o);
             } catch (Exception ignored) {
             }
         }
-        File file = new File(context.getFilesDir(), HISTORY_FILE);
-        try (FileOutputStream fos = new FileOutputStream(file)) {
-            fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+        String payload = arr.toString();
+        byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+
+        // 1. Save in app private storage
+        try (FileOutputStream fos = new FileOutputStream(getInternalHistoryFile())) {
+            fos.write(bytes);
+        } catch (Exception ignored) {
+        }
+
+        // 2. Mirror permanently to Downloads/ContactSeries_Backup/ so uninstall never loses it
+        savePermanentDownloadsCopy(bytes);
+    }
+
+    private void savePermanentDownloadsCopy(byte[] bytes) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver cr = context.getContentResolver();
+                // Remove old copy with same name to keep one clean latest backup
+                cr.delete(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        MediaStore.Downloads.DISPLAY_NAME + "=?",
+                        new String[]{PUBLIC_BACKUP_NAME}
+                );
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.Downloads.DISPLAY_NAME, PUBLIC_BACKUP_NAME);
+                cv.put(MediaStore.Downloads.MIME_TYPE, "application/json");
+                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/ContactSeries_Backup");
+                Uri outUri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (outUri != null) {
+                    try (OutputStream os = cr.openOutputStream(outUri)) {
+                        if (os != null) os.write(bytes);
+                    }
+                }
+            }
         } catch (Exception ignored) {
         }
     }

@@ -35,7 +35,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
                 android:backgroundTint="#334155"
-                android:text="📜 History"
+                android:text="⚙️ Settings (0)"
                 android:textAllCaps="false"
                 android:textColor="#F1F5F9"
                 android:textSize="12sp" />
@@ -48,11 +48,11 @@
             android:layout_marginTop="4dp"
             android:text="लोड हो रहा है..."
             android:textColor="#38BDF8"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Fraud CTM Quick Paste Box -->
+    <!-- Quick Paste Box for Fraud / Group -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -60,7 +60,7 @@
         android:background="@drawable/bg_card"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:padding="8dp">
 
         <EditText
             android:id="@+id/etFraudPhone"
@@ -68,22 +68,35 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="@drawable/bg_input"
-            android:hint="फ्रॉड नंबर यहाँ पेस्ट करें..."
+            android:hint="नंबर पेस्ट करें..."
             android:inputType="phone"
             android:padding="10dp"
             android:textColor="#F1F5F9"
             android:textColorHint="#94A3B8"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/btnMarkFraudPaste"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
             android:backgroundTint="#DC2626"
-            android:text="🚫 Fraud CTM"
+            android:text="🚫 Fraud"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnMarkGroupPaste"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="#0284C7"
+            android:text="👥 Group"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -95,7 +108,7 @@
         android:layout_marginTop="8dp"
         android:background="@drawable/bg_card"
         android:hint="नाम या फ़ोन नंबर से खोजें..."
-        android:padding="12dp"
+        android:padding="11dp"
         android:textColor="#F1F5F9"
         android:textColorHint="#94A3B8"
         android:textSize="14sp" />
@@ -115,7 +128,7 @@
             <Button
                 android:id="@+id/btnSel1"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:backgroundTint="#334155"
                 android:text="1 चुनें"
                 android:textAllCaps="false"
@@ -125,7 +138,7 @@
             <Button
                 android:id="@+id/btnSel5"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:layout_marginStart="6dp"
                 android:backgroundTint="#334155"
                 android:text="5 चुनें"
@@ -136,7 +149,7 @@
             <Button
                 android:id="@+id/btnSelAll"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:layout_marginStart="6dp"
                 android:backgroundTint="#0284C7"
                 android:text="All Unedited चुनें"
@@ -147,7 +160,7 @@
             <Button
                 android:id="@+id/btnClearSel"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:layout_marginStart="6dp"
                 android:backgroundTint="#334155"
                 android:text="Clear"
@@ -170,20 +183,34 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:backgroundTint="#16A34A"
-            android:text="✅ Edit Selected (0)"
+            android:text="✅ Edit (0)"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnFraudSelected"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:backgroundTint="#B91C1C"
-            android:text="🚫 Fraud Selected"
+            android:text="🚫 Fraud"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnGroupSelected"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="#0369A1"
+            android:text="👥 Group"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
