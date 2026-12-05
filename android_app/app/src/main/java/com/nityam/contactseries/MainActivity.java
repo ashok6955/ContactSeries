@@ -473,6 +473,8 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             boolean odConn = repo.getOneDrive().isConnected();
             tvOneDriveStatus.setText(odConn ? "☁️ OneDrive Auto-Backup (Connected ✅)" : "☁️ OneDrive Auto-Backup (Not Connected)");
             tvOneDriveStatus.setTextColor(odConn ? 0xFF4ADE80 : 0xFF38BDF8);
+            etOneDriveClientId.setVisibility(odConn ? View.GONE : View.VISIBLE);
+            dialog.findViewById(R.id.btnOneDriveConnect).setVisibility(odConn ? View.GONE : View.VISIBLE);
             btnOneDriveLogs.setText("🕒 OneDrive Upload History (" + repo.getOneDrive().loadLogs().size() + ")");
         };
 
