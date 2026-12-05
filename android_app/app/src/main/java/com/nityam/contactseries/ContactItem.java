@@ -27,7 +27,7 @@ public class ContactItem {
     }
 
     public boolean isSeries() {
-        return displayName.trim().matches("^S\\d+$");
+        return displayName.trim().matches("^खाता \\d+$");
     }
 
     public boolean isFraud() {

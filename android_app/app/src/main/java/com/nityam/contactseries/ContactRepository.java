@@ -52,7 +52,7 @@ public class ContactRepository {
     private static final String FIREBASE_LOGS_FILE = "firebase_backup_logs.json";
     private static final String PUBLIC_BACKUP_NAME = "ContactSeries_Permanent_Backup.json";
 
-    private static final Pattern S_PATTERN = Pattern.compile("^S(\\d+)$");
+    private static final Pattern S_PATTERN = Pattern.compile("^खाता (\\d+)$");
     private static final Pattern FRAUD_PATTERN = Pattern.compile("^Fraud CTM (\\d+)$");
     private static final Pattern GROUP_PATTERN = Pattern.compile("^Group CTM (\\d+)$");
 
@@ -141,7 +141,7 @@ public class ContactRepository {
         int next = nextAvailableNumber(getUsedNumbers(contacts, category));
         if (CAT_FRAUD.equals(category)) return "Fraud CTM " + next;
         if (CAT_GROUP.equals(category)) return "Group CTM " + next;
-        return "S" + next;
+        return "खाता " + next;
     }
 
     public static String normalizePhone(String raw) {
@@ -362,7 +362,7 @@ public class ContactRepository {
 
             String newName = CAT_FRAUD.equals(category)
                     ? ("Fraud CTM " + nextNum)
-                    : (CAT_GROUP.equals(category) ? ("Group CTM " + nextNum) : ("S" + nextNum));
+                    : (CAT_GROUP.equals(category) ? ("Group CTM " + nextNum) : ("खाता " + nextNum));
 
             addUpdateNameOpsForContact(ops, item.rawContactIds, newName);
 
