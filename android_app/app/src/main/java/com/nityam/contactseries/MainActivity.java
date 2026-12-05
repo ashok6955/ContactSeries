@@ -126,6 +126,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         });
 
         setMode(ContactRepository.CAT_SERIES);
+        AutoSyncJobService.schedule(this);
         extractIncomingTarget(getIntent());
         checkPermissionsAndLoad();
     }
