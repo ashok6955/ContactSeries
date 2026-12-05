@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Contact Series & 4-Device Sync Manager</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-2: #263348;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --warn: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    .container { max-width: 1260px; margin: 0 auto; padding: 20px; }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+    .header h1 { margin: 0; font-size: 1.45rem; }
+    .badge-safe { background: rgba(34,197,94,.15); color: #4ade80; border: 1px solid rgba(34,197,94,.4); padding: 6px 12px; border-radius: 999px; font-size: .85rem; font-weight: 600; }
+
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .tab-btn { background: var(--card); color: var(--muted); border: 1px solid var(--border); padding: 10px 18px; border-radius: 10px; font-weight: 700; cursor: pointer; font-size: .92rem; }
+    .tab-btn.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .stat-label { color: var(--muted); font-size: .78rem; }
+    .stat-val { font-size: 1.4rem; font-weight: 700; color: var(--accent); margin-top: 2px; }
+    .stat-val.green { color: #4ade80; }
+
+    .layout { display: grid; grid-template-columns: 410px 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+    .panel h2 { margin: 0 0 12px 0; font-size: 1.08rem; }
+
+    .preset-card { background: var(--card-2); border: 2px solid transparent; border-radius: 10px; padding: 11px; cursor: pointer; margin-bottom: 9px; }
+    .preset-card.active { border-color: var(--accent); background: rgba(56,189,248,.1); }
+    .preset-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .preset-tag { font-size: .72rem; padding: 2px 8px; border-radius: 999px; background: rgba(56,189,248,.18); color: var(--accent); font-weight: 600; }
+    .preset-example { font-family: Consolas, monospace; color: #4ade80; font-size: .88rem; margin: 3px 0; }
+    .preset-desc { font-size: .78rem; color: var(--muted); }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+    .form-group { display: flex; flex-direction: column; gap: 4px; }
+    .form-group.full { grid-column: 1 / -1; }
+    label { font-size: .78rem; color: var(--muted); }
+    input, select { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: .88rem; }
+
+    .btn { border: none; border-radius: 9px; padding: 10px 14px; font-size: .88rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-green { background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; }
+    .btn-blue { background: #0284c7; color: #fff; }
+    .btn-warn { background: #d97706; color: #fff; }
+    .btn-red { background: #dc2626; color: #fff; }
+    .btn-sec { background: #334155; color: var(--text); }
+
+    table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+    th, td { text-align: left; padding: 9px 7px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted); font-size: .78rem; }
+    .code-pill { font-family: Consolas, monospace; background: rgba(56,189,248,.15); color: var(--accent); padding: 2px 7px; border-radius: 6px; font-weight: 700; white-space: nowrap; }
+    .new-name { color: #4ade80; font-weight: 600; }
+
+    .devices-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; }
+    .device-card { background: var(--card-2); border: 1px solid var(--border); border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+    .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+    .dot-on { background: #22c55e; }
+    .dot-off { background: #64748b; }
+
+    .guide-box { background: rgba(245,158,11,.08); border: 1px solid rgba(245,158,11,.35); border-radius: 12px; padding: 14px; margin-bottom: 16px; font-size: .88rem; }
+    .msg-box { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #0f172a; border: 1px solid var(--border); font-size: .86rem; display: none; }
+    .msg-box.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>📇 Contact Series & 4-Device Sync Manager</h1>
+        <div style="color:var(--muted); font-size:.86rem;">13,115 यूनिक नंबरों की परमानेंट सीरीज + बिना डिलीट किए 4 Gmail डिवाइस सिंक</div>
+      </div>
+      <div class="badge-safe">🔒 Master Registry & Backup Active</div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-label">यूनिक फ़ोन नंबर (Master IDs)</div><div class="stat-val green" id="statUnique">-</div></div>
+      <div class="stat-card"><div class="stat-label">कुल CSV कॉन्टैक्ट्स</div><div class="stat-val" id="statTotalCsv">-</div></div>
+      <div class="stat-card"><div class="stat-label">जुड़े हुए Gmail डिवाइस</div><div class="stat-val" id="statConnected">0 / 4</div></div>
+      <div class="stat-card"><div class="stat-label">Google API चाबी (credentials.json)</div><div class="stat-val" id="statCreds">-</div></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('tabSeries', this)">1️⃣ सीरीज और कस्टमर टैग (Registry)</button>
+      <button class="tab-btn" onclick="switchTab('tabGoogle', this)">2️⃣ Google से सीधा एडिट (बिना डिलीट किए)</button>
+      <button class="tab-btn" onclick="switchTab('tabSync', this)">3️⃣ 4-डिवाइस सिंक (Future Multi-Gmail)</button>
+    </div>
+
+    <!-- TAB 1: SERIES & REGISTRY -->
+    <div id="tabSeries" class="tab-panel active">
+      <div class="layout">
+        <div class="panel">
+          <h2>सीरीज चुनें (बोलने व याद रखने में आसान)</h2>
+          <div id="presetsList"></div>
+
+          <h2>कस्टम सेटिंग्स</h2>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>मोड (Tag Mode)</label>
+              <select id="cfgUseCat" onchange="onConfigChange()">
+                <option value="true" selected>कस्टमर टैग के साथ (S1 / V / LS)</option>
+                <option value="false">एक ही फिक्स प्रीफ़िक्स</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>फिक्स प्रीफ़िक्स (अगर ऊपर ऑफ हो)</label>
+              <input type="text" id="cfgPrefix" value="SK" onchange="onConfigChange()" />
+            </div>
+            <div class="form-group">
+              <label>सेपरेटर</label>
+              <select id="cfgSep" onchange="onConfigChange()">
+                <option value="-" selected>हाइफ़न (S1-00001)</option>
+                <option value="">कोई नहीं (S100001)</option>
+                <option value=" ">स्पेस (S1 00001)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>अंक (Digits)</label>
+              <select id="cfgDigits" onchange="onConfigChange()">
+                <option value="4">4 अंक</option>
+                <option value="5" selected>5 अंक</option>
+              </select>
+            </div>
+            <div class="form-group full">
+              <label>नाम कैसे दिखे</label>
+              <select id="cfgMode" onchange="onConfigChange()">
+                <option value="prefix_keep_name" selected>कोड + पुराना नाम (S1-00001 - Rahul)</option>
+                <option value="suffix_keep_name">पुराना नाम + (कोड)</option>
+                <option value="code_only">सिर्फ शॉर्ट कोड (S1-00001)</option>
+              </select>
+            </div>
+          </div>
+
+          <button class="btn btn-sec" style="width:100%;" onclick="exportOfflineCsv()">📦 ऑफलाइन बैकअप CSV भी डाउनलोड करें</button>
+          <div id="csvMsg" class="msg-box"></div>
+        </div>
+
+        <div class="panel">
+          <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <h2 style="margin:0;">परमानेंट नंबर रजिस्ट्री (13,115 यूनिक कस्टमर)</h2>
+            <div style="display:flex; gap:8px; flex:1; max-width:520px;">
+              <input type="text" id="searchInput" style="flex:1;" placeholder="नाम या फ़ोन से खोजें..." oninput="debouncedPreview()" />
+              <select id="catFilter" onchange="currentOffset=0; loadPreview();">
+                <option value="">सभी टैग</option>
+                <option value="S1">S1 (रेगुलर)</option>
+                <option value="S2">S2 (बैच 2)</option>
+                <option value="SK">SK (खास)</option>
+                <option value="V">V (VIP)</option>
+                <option value="LS">LS (लॉस/सावधानी)</option>
+              </select>
+            </div>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID#</th>
+                  <th>कस्टमर टैग (बदलें)</th>
+                  <th>सीरीज कोड</th>
+                  <th>नया नाम (Preview)</th>
+                  <th>फ़ोन नंबर</th>
+                </tr>
+              </thead>
+              <tbody id="previewBody"></tbody>
+            </table>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; font-size:.85rem; color:var(--muted);">
+            <span id="pageInfo">-</span>
+            <div style="display:flex; gap:8px;">
+              <button class="btn btn-sec" onclick="prevPage()">⬅️ पिछला</button>
+              <button class="btn btn-sec" onclick="nextPage()">अगला ➡️</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: GOOGLE LIVE IN-PLACE EDIT -->
+    <div id="tabGoogle" class="tab-panel">
+      <div id="credsGuide" class="guide-box" style="display:none;">
+        <b>🔑 Google से जोड़ने के लिए 1-बार की सेटिंग (`credentials.json`):</b><br/>
+        1. <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--accent);">Google Cloud Console</a> खोलें → नया प्रोजेक्ट बनाएं (जैसे <code>ContactSeries</code>)।<br/>
+        2. <b>APIs & Services → Library</b> में जाकर <b>Google People API</b> को <b>Enable</b> करें।<br/>
+        3. <b>OAuth consent screen</b> में <b>External</b> चुनें और Test Users में अपने चारों Gmail जोड़ दें।<br/>
+        4. <b>Credentials → Create Credentials → OAuth client ID → Desktop app</b> चुनें और JSON डाउनलोड करें।<br/>
+        5. उस फाइल का नाम <code>credentials.json</code> रखकर <code>d:\contacts\credentials.json</code> में सेव करें और यह पेज रिफ्रेश करें।
+      </div>
+
+      <div class="panel">
+        <h2>अपने 4 फोन / Gmail अकाउंट जोड़ें (बिना कॉन्टैक्ट डिलीट किए एडिट करें)</h2>
+        <div class="devices-grid" id="devicesGrid"></div>
+        <div id="googleMsg" class="msg-box"></div>
+      </div>
+    </div>
+
+    <!-- TAB 3: 4-DEVICE CROSS-SYNC -->
+    <div id="tabSync" class="tab-panel">
+      <div class="panel">
+        <h2>4-डिवाइस क्रॉस-सिंक (एक Gmail से दूसरे Gmail में मिसिंग कॉन्टैक्ट भेजें)</h2>
+        <p style="color:var(--muted); font-size:.88rem; margin-top:0;">
+          यह इंजन दोनों Gmail अकाउंट्स के फ़ोन नंबर मिलाता है। जो नंबर दूसरे डिवाइस/Gmail में नहीं हैं, उन्हें <b>वही परमानेंट सीरीज नाम</b> देकर सुरक्षित कॉपी कर देता है — कहीं से कुछ भी डिलीट नहीं होता।
+        </p>
+        <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-bottom:14px;">
+          <div class="form-group" style="min-width:220px;">
+            <label>Source Gmail (जिसमें कॉन्टैक्ट हैं)</label>
+            <select id="syncSource"></select>
+          </div>
+          <div class="form-group" style="min-width:220px;">
+            <label>Target Gmail (जिसमें भेजने हैं)</label>
+            <select id="syncTarget"></select>
+          </div>
+          <button class="btn btn-blue" onclick="compareAccounts()">🔍 तुलना करें (Check Missing)</button>
+          <button class="btn btn-green" onclick="transferMissing()">📲 मिसिंग कॉन्टैक्ट्स ट्रांसफर करें</button>
+        </div>
+        <div id="syncMsg" class="msg-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let initData = null;
+    let activePreset = "smart_s1";
+    let currentOffset = 0;
+    const pageSize = 15;
+    let totalMatched = 0;
+    let timer = null;
+
+    function switchTab(id, btn) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById(id).classList.add("active");
+      btn.classList.add("active");
+    }
+
+    function getConfig() {
+      return {
+        use_category: document.getElementById("cfgUseCat").value === "true",
+        prefix: document.getElementById("cfgPrefix").value.trim() || "SK",
+        separator: document.getElementById("cfgSep").value,
+        digits: parseInt(document.getElementById("cfgDigits").value, 10),
+        start: 1,
+        mode: document.getElementById("cfgMode").value,
+        joiner: " - "
+      };
+    }
+
+    function onConfigChange() {
+      currentOffset = 0;
+      loadPreview();
+    }
+
+    function selectPreset(id) {
+      activePreset = id;
+      const p = initData.presets.find(x => x.id === id);
+      if (!p) return;
+      document.getElementById("cfgUseCat").value = p.use_category ? "true" : "false";
+      document.getElementById("cfgPrefix").value = p.prefix;
+      document.getElementById("cfgSep").value = p.separator;
+      document.getElementById("cfgDigits").value = String(p.digits);
+      document.getElementById("cfgMode").value = p.mode;
+      renderPresets();
+      onConfigChange();
+    }
+
+    function renderPresets() {
+      document.getElementById("presetsList").innerHTML = initData.presets.map(p => `
+        <div class="preset-card ${p.id === activePreset ? 'active' : ''}" onclick="selectPreset('${p.id}')">
+          <div class="preset-top">
+            <b>${p.name}</b>
+            <span class="preset-tag">${p.tag}</span>
+          </div>
+          <div class="preset-example">${p.example}</div>
+          <div class="preset-desc">${p.description}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderDevices() {
+      const accs = initData.accounts;
+      const connectedCount = accs.filter(a => a.connected).length;
+      document.getElementById("statConnected").textContent = `${connectedCount} / 4`;
+      document.getElementById("credsGuide").style.display = initData.stats.has_credentials ? "none" : "block";
+      document.getElementById("statCreds").textContent = initData.stats.has_credentials ? "✅ Ready" : "⚠️ Missing";
+
+      document.getElementById("devicesGrid").innerHTML = accs.map(a => `
+        <div class="device-card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <b><span class="status-dot ${a.connected ? 'dot-on' : 'dot-off'}"></span>${a.label}</b>
+            <span style="font-size:.78rem; color:var(--muted);">${a.connected ? a.contact_count + ' contacts' : 'Not Connected'}</span>
+          </div>
+          <div style="font-size:.84rem; color:${a.connected ? '#4ade80' : 'var(--muted)'};">
+            ${a.connected ? a.email : 'कोई Gmail जुड़ा नहीं है'}
+          </div>
+          <div style="display:grid; gap:7px;">
+            <button class="btn btn-blue" onclick="connectGoogle('${a.account_id}', '${a.label}')">
+              ${a.connected ? '🔄 Gmail बदलें / री-कनेक्ट' : '🔗 Gmail से जोड़ें'}
+            </button>
+            ${a.connected ? `
+              <button class="btn btn-sec" onclick="pullContacts('${a.account_id}')">⬇️ कॉन्टैक्ट्स पढ़ें (Snapshot)</button>
+              <button class="btn btn-warn" onclick="applyLive('${a.account_id}', 5)">🧪 5 कॉन्टैक्ट्स टेस्ट एडिट</button>
+              <button class="btn btn-green" onclick="applyLive('${a.account_id}', 0)">🚀 सभी कॉन्टैक्ट्स लाइव एडिट करें</button>
+              <button class="btn btn-red" onclick="revertLive('${a.account_id}')">↩️ Undo (पुराने नाम वापस लाएं)</button>
+            ` : ''}
+          </div>
+        </div>
+      `).join("");
+
+      const opts = accs.map(a => `<option value="${a.account_id}">${a.label} (${a.email || 'Not Connected'})</option>`).join("");
+      document.getElementById("syncSource").innerHTML = opts;
+      document.getElementById("syncTarget").innerHTML = opts;
+      if (accs.length > 1) document.getElementById("syncTarget").selectedIndex = 1;
+    }
+
+    async function loadInit() {
+      const res = await fetch("/api/init");
+      initData = await res.json();
+      document.getElementById("statUnique").textContent = initData.stats.unique_phones.toLocaleString();
+      document.getElementById("statTotalCsv").textContent = initData.stats.total_csv_rows.toLocaleString();
+      renderPresets();
+      renderDevices();
+      loadPreview();
+    }
+
+    async function loadPreview() {
+      const search = document.getElementById("searchInput").value;
+      const category_filter = document.getElementById("catFilter").value;
+      const res = await fetch("/api/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: getConfig(), limit: pageSize, offset: currentOffset, search, category_filter })
+      });
+      const data = await res.json();
+      totalMatched = data.total_matched;
+      document.getElementById("previewBody").innerHTML = data.items.map(it => `
+        <tr>
+          <td>${it.perm_num}</td>
+          <td>
+            <select onchange="setCategory('${it.phone_norm}', this.value)" style="padding:4px 6px; font-size:.8rem;">
+              ${initData.categories.map(c => `<option value="${c.code}" ${c.code === it.category ? 'selected' : ''}>${c.code}</option>`).join("")}
+            </select>
+          </td>
+          <td><span class="code-pill">${esc(it.code)}</span></td>
+          <td class="new-name">${esc(it.new_name)}</td>
+          <td>${esc(it.phone_raw)}</td>
+        </tr>
+      `).join("");
+      const start = totalMatched === 0 ? 0 : currentOffset + 1;
+      const end = Math.min(currentOffset + pageSize, totalMatched);
+      document.getElementById("pageInfo").textContent = `दिखा रहे हैं ${start}–${end} (कुल ${totalMatched.toLocaleString()})`;
+    }
+
+    function debouncedPreview() {
+      clearTimeout(timer);
+      currentOffset = 0;
+      timer = setTimeout(loadPreview, 250);
+    }
+
+    function prevPage() { if (currentOffset >= pageSize) { currentOffset -= pageSize; loadPreview(); } }
+    function nextPage() { if (currentOffset + pageSize < totalMatched) { currentOffset += pageSize; loadPreview(); } }
+
+    async function setCategory(phone_norm, category) {
+      await fetch("/api/set-category", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone_norm, category })
+      });
+      loadPreview();
+    }
+
+    async function exportOfflineCsv() {
+      const box = document.getElementById("csvMsg");
+      box.classList.add("show");
+      box.textContent = "⏳ CSV तैयार हो रही है...";
+      const res = await fetch("/api/export-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: getConfig() })
+      });
+      const data = await res.json();
+      box.innerHTML = data.ok
+        ? `✅ तैयार (${data.count.toLocaleString()} contacts): <a style="color:var(--accent);" href="/api/download/${encodeURIComponent(data.file)}">${esc(data.file)} डाउनलोड करें</a>`
+        : `❌ ${esc(data.error)}`;
+    }
+
+    async function postGoogle(url, payload, boxId) {
+      const box = document.getElementById(boxId);
+      box.classList.add("show");
+      box.textContent = "⏳ Google API से संपर्क हो रहा है...";
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return await res.json();
+    }
+
+    async function connectGoogle(account_id, label) {
+      const data = await postGoogle("/api/google/connect", { account_id, label }, "googleMsg");
+      document.getElementById("googleMsg").textContent = data.ok
+        ? `✅ जुड़ गया: ${data.account.email}`
+        : `❌ ${data.error}`;
+      if (data.ok) loadInit();
+    }
+
+    async function pullContacts(account_id) {
+      const data = await postGoogle("/api/google/pull", { account_id }, "googleMsg");
+      document.getElementById("googleMsg").textContent = data.ok
+        ? `✅ ${data.count.toLocaleString()} कॉन्टैक्ट्स सुरक्षित पढ़े और Snapshot सेव हुए।`
+        : `❌ ${data.error}`;
+      if (data.ok) loadInit();
+    }
+
+    async function applyLive(account_id, test_limit) {
+      if (test_limit === 0 && !confirm("क्या आप सभी मैच होने वाले कॉन्टैक्ट्स का नाम सीधे Google Contacts में अपडेट करना चाहते हैं? (कोई कॉन्टैक्ट डिलीट नहीं होगा)")) return;
+      const data = await postGoogle("/api/google/apply", { account_id, config: getConfig(), test_limit }, "googleMsg");
+      document.getElementById("googleMsg").textContent = data.ok
+        ? `✅ सफल! ${data.updated_count} कॉन्टैक्ट्स बिना डिलीट हुए Google में एडिट हो गए।`
+        : `❌ ${data.error}`;
+    }
+
+    async function revertLive(account_id) {
+      if (!confirm("क्या आप इस अकाउंट के कॉन्टैक्ट्स के पुराने नाम वापस लाना चाहते हैं?")) return;
+      const data = await postGoogle("/api/google/revert", { account_id }, "googleMsg");
+      document.getElementById("googleMsg").textContent = data.ok
+        ? `↩️ ${data.reverted} कॉन्टैक्ट्स वापस पुराने नाम पर आ गए।`
+        : `❌ ${data.error}`;
+    }
+
+    async function compareAccounts() {
+      const source_id = document.getElementById("syncSource").value;
+      const target_id = document.getElementById("syncTarget").value;
+      const data = await postGoogle("/api/google/compare", { source_id, target_id }, "syncMsg");
+      document.getElementById("syncMsg").textContent = data.ok
+        ? `🔍 ${source_id} में ${data.missing_count} ऐसे कॉन्टैक्ट्स मिले जो ${target_id} में नहीं हैं।`
+        : `❌ ${data.error}`;
+    }
+
+    async function transferMissing() {
+      const source_id = document.getElementById("syncSource").value;
+      const target_id = document.getElementById("syncTarget").value;
+      const data = await postGoogle("/api/google/transfer", { source_id, target_id, config: getConfig(), limit: 50 }, "syncMsg");
+      document.getElementById("syncMsg").textContent = data.ok
+        ? `✅ ${data.transferred} मिसिंग कॉन्टैक्ट्स एक ही सीरीज नाम के साथ ट्रांसफर हो गए!`
+        : `❌ ${data.error}`;
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    loadInit();
+  </script>
+</body>
+</html>

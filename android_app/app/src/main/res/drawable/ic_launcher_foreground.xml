@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer rounded card -->
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M30,26 L78,26 A8,8 0 0,1 86,34 L86,74 A8,8 0 0,1 78,82 L30,82 A8,8 0 0,1 22,74 L22,34 A8,8 0 0,1 30,26 Z" />
+    <!-- Person head -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43,43 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+    <!-- Person shoulders -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M32,65 C32,57 54,57 54,65 L54,69 L32,69 Z" />
+    <!-- Series bars (S1, S2, S3) -->
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M60,40 L76,40 L76,45 L60,45 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M60,51 L76,51 L76,56 L60,56 Z" />
+    <path
+        android:fillColor="#FACC15"
+        android:pathData="M60,62 L72,62 L72,67 L60,67 Z" />
+</vector>
