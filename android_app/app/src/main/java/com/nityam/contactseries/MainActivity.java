@@ -442,7 +442,8 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                                 long remSec = ((long) (t - d) * elapsedSec) / d;
                                 etaText = remSec >= 60 ? (" (~" + ((remSec + 59) / 60) + " min बाकी)") : (" (~" + remSec + " sec बाकी)");
                             }
-                            final String msg = "🧹 डबल/गलत नंबर साफ: " + d + " / " + t + etaText;
+                            final int pendingDup = Math.max(0, t - d);
+                            final String msg = "🧹 डबल साफ: " + d + " किए • " + pendingDup + " बाकी • कुल " + t + etaText;
                             runOnUiThread(() -> {
                                 tvDupStatus.setVisibility(View.VISIBLE);
                                 tvDupStatus.setText(msg);
