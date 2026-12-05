@@ -1509,15 +1509,17 @@ public class ContactRepository {
                 }
             }
 
-            if (ops.size() >= 300) {
+            if (ops.size() >= 100) {
+                if (syncListener != null) {
+                    syncListener.onStage("📲 जांचा: " + scanned + " / " + totalMaster + " • अपडेट: " + res.renamedLocally + " • नए: " + res.addedLocally);
+                }
                 try {
                     cr.applyBatch(ContactsContract.AUTHORITY, ops);
                 } catch (Exception ignored) {
                 }
                 ops.clear();
-                if (syncListener != null) {
-                    syncListener.onStage("📲 Sync हो रहा है: " + scanned + " / " + totalMaster + " (अपडेट: " + res.renamedLocally + ", नए: " + res.addedLocally + ")");
-                }
+            } else if (syncListener != null && (scanned % 1000 == 0)) {
+                syncListener.onStage("📲 जांचा: " + scanned + " / " + totalMaster + " • अपडेट: " + res.renamedLocally + " • नए: " + res.addedLocally);
             }
         }
 
