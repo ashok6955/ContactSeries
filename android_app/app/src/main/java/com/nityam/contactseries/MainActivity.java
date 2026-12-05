@@ -65,6 +65,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     private long pendingLookupContactId = -1;
     private long pendingLookupRawId = -1;
     private Dialog activeSettingsDialog = null;
+    private volatile boolean isUpdatingBatch = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -360,21 +361,24 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 updateHeaderStats();
                 focusIncomingContact();
             });
-            // Automatic 4-phone background sync via Firebase shared_master
-            try {
-                ContactRepository.SyncResult sr = repo.autoFourPhoneSync(loaded);
-                if (sr.renamedLocally > 0 || sr.addedLocally > 0) {
-                    List<ContactItem> refreshed = repo.loadAllContacts();
-                    runOnUiThread(() -> {
-                        allContacts.clear();
-                        allContacts.addAll(refreshed);
-                        applyFilter();
-                        updateHeaderStats();
-                        tvStatus.setVisibility(View.VISIBLE);
-                        tvStatus.setText("🔄 4-Phone Auto-Sync: " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े!");
-                    });
+            // Automatic 4-phone background sync via Firebase shared_master (only when not editing)
+            if (!isUpdatingBatch) {
+                try {
+                    ContactRepository.SyncResult sr = repo.autoFourPhoneSync(new ArrayList<>(loaded));
+                    if ((sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
+                        List<ContactItem> refreshed = repo.loadAllContacts();
+                        runOnUiThread(() -> {
+                            if (isUpdatingBatch) return;
+                            allContacts.clear();
+                            allContacts.addAll(refreshed);
+                            applyFilter();
+                            updateHeaderStats();
+                            tvStatus.setVisibility(View.VISIBLE);
+                            tvStatus.setText("🔄 4-Phone Auto-Sync: " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े!");
+                        });
+                    }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
             }
         });
     }
@@ -999,6 +1003,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
     }
 
     private void executeUpdate(List<ContactItem> targets, String category) {
+        isUpdatingBatch = true;
         progressBar.setVisibility(View.VISIBLE);
         progressBar.setMax(targets.size());
         progressBar.setProgress(0);
@@ -1014,6 +1019,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                         })
                 );
                 runOnUiThread(() -> {
+                    isUpdatingBatch = false;
                     progressBar.setVisibility(View.GONE);
                     tvStatus.setText("✅ " + done + " सेव हो गए (डबल नंबर बैकअप + साफ)!");
                     applyFilter();
@@ -1022,6 +1028,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    isUpdatingBatch = false;
                     progressBar.setVisibility(View.GONE);
                     tvStatus.setText("❌ Error: " + e.getMessage());
                 });

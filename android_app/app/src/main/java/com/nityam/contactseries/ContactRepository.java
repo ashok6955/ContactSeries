@@ -430,9 +430,23 @@ public class ContactRepository {
                 }
             }
 
-            if (ops.size() >= 40 || i == total - 1) {
-                cr.applyBatch(ContactsContract.AUTHORITY, ops);
-                ops.clear();
+            if (ops.size() >= 30 || i == total - 1) {
+                if (!ops.isEmpty()) {
+                    try {
+                        cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                    } catch (Exception batchEx) {
+                        // Fallback: apply individually so 1 bad/deleted rawContactId never crashes the batch
+                        for (ContentProviderOperation singleOp : ops) {
+                            try {
+                                ArrayList<ContentProviderOperation> one = new ArrayList<>(1);
+                                one.add(singleOp);
+                                cr.applyBatch(ContactsContract.AUTHORITY, one);
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                    ops.clear();
+                }
                 done = i + 1;
                 if (listener != null) {
                     listener.onProgress(done, total);
