@@ -52,7 +52,7 @@ public class ContactRepository {
     private static final String FIREBASE_LOGS_FILE = "firebase_backup_logs.json";
     private static final String PUBLIC_BACKUP_NAME = "ContactSeries_Permanent_Backup.json";
 
-    private static final Pattern S_PATTERN = Pattern.compile("^खाता (\\d+)$");
+    private static final Pattern S_PATTERN = Pattern.compile("^(?:Khata|खाता) (\\d+)$");
     private static final Pattern FRAUD_PATTERN = Pattern.compile("^फ्रॉड कस्टमर (\\d+)$");
     private static final Pattern GROUP_PATTERN = Pattern.compile("^ग्रुप सीटीएम (\\d+)$");
 
@@ -147,7 +147,7 @@ public class ContactRepository {
         int next = nextAvailableNumber(getUsedNumbers(contacts, category));
         if (CAT_FRAUD.equals(category)) return "फ्रॉड कस्टमर " + next;
         if (CAT_GROUP.equals(category)) return "ग्रुप सीटीएम " + next;
-        return "खाता " + next;
+        return "Khata " + next;
     }
 
     public static String normalizePhone(String raw) {
@@ -368,7 +368,7 @@ public class ContactRepository {
 
             String newName = CAT_FRAUD.equals(category)
                     ? ("फ्रॉड कस्टमर " + nextNum)
-                    : (CAT_GROUP.equals(category) ? ("ग्रुप सीटीएम " + nextNum) : ("खाता " + nextNum));
+                    : (CAT_GROUP.equals(category) ? ("ग्रुप सीटीएम " + nextNum) : ("Khata " + nextNum));
 
             addUpdateNameOpsForContact(ops, item.rawContactIds, newName);
 
@@ -893,15 +893,25 @@ public class ContactRepository {
         final String fbUrl = getFirebaseUrl();
         if (!fbUrl.isEmpty()) {
             new Thread(() -> {
-                try { syncToFirebase(fbUrl); } catch (Exception ignored) {}
+                try {
+                    syncToFirebase(fbUrl);
+                } catch (Exception e) {
+                    String ts = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
+                    appendFirebaseLog(ts + "  •  ❌ Error: " + e.getMessage());
+                }
             }).start();
         }
 
         // Background auto-sync to OneDrive if connected
         if (oneDrive.isConnected()) {
             final int cnt = list.size();
+            final byte[] dataCopy = bytes;
             new Thread(() -> {
-                try { oneDrive.uploadBackup(bytes, cnt); } catch (Exception ignored) {}
+                try {
+                    oneDrive.uploadBackup(dataCopy, cnt);
+                } catch (Exception e) {
+                    oneDrive.logError(e.getMessage());
+                }
             }).start();
         }
     }

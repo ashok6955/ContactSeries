@@ -85,7 +85,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="खाता 1, खाता 2, खाता 3... कस्टमर देखें और Undo करें →"
+                    android:text="Khata 1, Khata 2, Khata 3... कस्टमर देखें और Undo करें →"
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>

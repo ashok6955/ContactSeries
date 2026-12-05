@@ -180,12 +180,24 @@ public class OneDriveManager {
             os.write(jsonBytes);
         }
         int code = conn.getResponseCode();
-        conn.disconnect();
         if (code < 200 || code >= 300) {
-            throw new RuntimeException("OneDrive Upload HTTP " + code);
+            String errBody = "";
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getErrorStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) errBody += line;
+            } catch (Exception ignored) {
+            }
+            conn.disconnect();
+            throw new RuntimeException("HTTP " + code + " " + errBody);
         }
+        conn.disconnect();
         String ts = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
         appendLog(ts + "  •  " + count + " कॉन्टैक्ट्स OneDrive पर सेव ✅");
+    }
+
+    public void logError(String msg) {
+        String ts = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
+        appendLog(ts + "  •  ❌ Error: " + (msg == null ? "Unknown" : msg));
     }
 
     public String downloadBackup() throws Exception {
