@@ -61,7 +61,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
 
     private TextView tvStats, tvStatus, tvDupStatus;
     private EditText etSearch, etFraudPhone;
-    private Button btnModeNormal, btnModeFraud, btnModeGroup, btnPasteSave, btnEditSelected, btnHistory;
+    private Button btnModeNormal, btnModeFraud, btnModeGroup, btnPasteSave, btnEditSelected, btnDeleteSelected, btnHistory;
     private Button btnSel1, btnSel5, btnSelAll;
     private Button btnFilterPending, btnFilterDone, btnFilterAll;
     private ProgressBar progressBar;
@@ -94,6 +94,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         btnModeGroup = findViewById(R.id.btnModeGroup);
         btnPasteSave = findViewById(R.id.btnPasteSave);
         btnEditSelected = findViewById(R.id.btnEditSelected);
+        btnDeleteSelected = findViewById(R.id.btnDeleteSelected);
         btnHistory = findViewById(R.id.btnHistory);
         progressBar = findViewById(R.id.progressBar);
 
@@ -123,6 +124,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         findViewById(R.id.btnClearSel).setOnClickListener(v -> clearSelection());
 
         btnEditSelected.setOnClickListener(v -> runBatchEdit(activeMode));
+        btnDeleteSelected.setOnClickListener(v -> runBatchDelete());
         btnPasteSave.setOnClickListener(v -> markPastedNumber(activeMode));
         btnHistory.setOnClickListener(v -> showHistoryDialog());
 
@@ -692,6 +694,56 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 ? "Fraud (" + count + ")"
                 : (ContactRepository.CAT_GROUP.equals(activeMode) ? "Group (" + count + ")" : "Normal (" + count + ")");
         btnEditSelected.setText(label);
+        if (btnDeleteSelected != null) {
+            btnDeleteSelected.setText("🗑️ (" + count + ")");
+        }
+    }
+
+    private void runBatchDelete() {
+        List<ContactItem> selected = getSelectedItems();
+        if (selected.isEmpty()) {
+            Toast.makeText(this, "पहले कम से कम 1 कॉन्टैक्ट चुनें", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("🗑️ पक्का डिलीट करें?")
+                .setMessage(selected.size() + " कॉन्टैक्ट्स इस फोन और Firebase Master से हट जाएंगे ताकि वापस न आएं।\n(इनका बैकअप Archive व Settings में सुरक्षित रहेगा)")
+                .setPositiveButton("हाँ, डिलीट करें", (d, w) -> {
+                    isUpdatingBatch = true;
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    progressBar.setVisibility(View.VISIBLE);
+                    progressBar.setMax(selected.size());
+                    progressBar.setProgress(0);
+                    tvStatus.setVisibility(View.VISIBLE);
+                    tvStatus.setText("🗑️ डिलीट हो रहा है...");
+                    executor.execute(() -> {
+                        try {
+                            int deleted = repo.deleteContactsPermanently(allContacts, selected, (done, tot) ->
+                                    runOnUiThread(() -> {
+                                        progressBar.setProgress(done);
+                                        tvStatus.setText("🗑️ डिलीट: " + done + " / " + tot);
+                                    }));
+                            runOnUiThread(() -> {
+                                isUpdatingBatch = false;
+                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                                progressBar.setVisibility(View.GONE);
+                                tvStatus.setText("🗑️ " + deleted + " कॉन्टैक्ट्स पक्का डिलीट (Archive सुरक्षित)!");
+                                applyFilter();
+                                onSelectionChanged();
+                                updateHeaderStats();
+                            });
+                        } catch (Exception e) {
+                            runOnUiThread(() -> {
+                                isUpdatingBatch = false;
+                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                                progressBar.setVisibility(View.GONE);
+                                tvStatus.setText("❌ Error: " + e.getMessage());
+                            });
+                        }
+                    });
+                })
+                .setNegativeButton("रद्द करें", null)
+                .show();
     }
 
     @Override

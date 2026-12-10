@@ -1429,6 +1429,33 @@ public class ContactRepository {
         String rawJson = sb.toString().trim();
         JSONObject master = (rawJson.isEmpty() || "null".equals(rawJson)) ? new JSONObject() : new JSONObject(rawJson);
 
+        // Fetch deleted_phones blacklist so deleted contacts never return
+        Set<String> deletedSet = new HashSet<>();
+        try {
+            HttpURLConnection delConn = (HttpURLConnection) new URL(fbUrl + "/deleted_phones.json").openConnection();
+            delConn.setRequestMethod("GET");
+            delConn.setConnectTimeout(5000);
+            delConn.setReadTimeout(8000);
+            if (delConn.getResponseCode() >= 200 && delConn.getResponseCode() < 300) {
+                StringBuilder dsb = new StringBuilder();
+                try (BufferedReader dbr = new BufferedReader(new InputStreamReader(delConn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String dl;
+                    while ((dl = dbr.readLine()) != null) dsb.append(dl);
+                }
+                String dRaw = dsb.toString().trim();
+                if (!dRaw.isEmpty() && !"null".equals(dRaw)) {
+                    JSONObject delObj = new JSONObject(dRaw);
+                    java.util.Iterator<String> dk = delObj.keys();
+                    while (dk.hasNext()) {
+                        String key = dk.next();
+                        if (delObj.optBoolean(key, false)) deletedSet.add(key);
+                    }
+                }
+            }
+            delConn.disconnect();
+        } catch (Exception ignored) {
+        }
+
         // 0. Ensure existing local Phone/Device contacts are moved into Google (Gmail) account
         int migratedToGoogle = migrateLocalContactsToGoogle(allContacts, syncListener);
         if (migratedToGoogle > 0) {
@@ -1443,7 +1470,7 @@ public class ContactRepository {
             String mk = mKeys.next();
             JSONObject obj = master.optJSONObject(mk);
             String mp = obj != null ? obj.optString("phone", mk) : mk;
-            if (normalizePhone(mk).isEmpty() || normalizePhone(mp).isEmpty()) {
+            if (normalizePhone(mk).isEmpty() || normalizePhone(mp).isEmpty() || deletedSet.contains(mk)) {
                 invalidMasterKeys.add(mk);
             }
         }
@@ -1466,6 +1493,7 @@ public class ContactRepository {
         long nowMs = System.currentTimeMillis();
         for (Map.Entry<String, ContactItem> e : localByPhone.entrySet()) {
             String phoneNorm = e.getKey();
+            if (deletedSet.contains(phoneNorm)) continue;
             ContactItem local = e.getValue();
             String localName = local.displayName == null ? "" : local.displayName.trim();
             if (localName.isEmpty()) continue;
@@ -1559,7 +1587,7 @@ public class ContactRepository {
         while (keys.hasNext()) {
             scanned++;
             String phoneNorm = keys.next();
-            if (normalizePhone(phoneNorm).isEmpty()) continue;
+            if (normalizePhone(phoneNorm).isEmpty() || deletedSet.contains(phoneNorm)) continue;
             JSONObject obj = master.optJSONObject(phoneNorm);
             if (obj == null) continue;
             String masterName = obj.optString("name", "").trim();
@@ -1669,6 +1697,105 @@ public class ContactRepository {
         }
         return res;
         }
+    }
+
+    /** Permanently delete selected contacts from this phone, remove from Firebase shared_master, mark in deleted_phones, and archive safely. */
+    public int deleteContactsPermanently(List<ContactItem> allContacts, List<ContactItem> targets, ProgressListener listener) throws Exception {
+        if (targets == null || targets.isEmpty()) return 0;
+        ContentResolver cr = context.getContentResolver();
+        String nowStr = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
+        List<HistoryEntry> newHistory = new ArrayList<>();
+        Set<String> knownTagged = new HashSet<>(prefs.getStringSet("known_tagged_phones", Collections.emptySet()));
+        boolean knownDirty = false;
+
+        JSONObject archivePatch = new JSONObject();
+        JSONObject deletedPatch = new JSONObject();
+        JSONObject masterDeletePatch = new JSONObject();
+        long nowMs = System.currentTimeMillis();
+        String dev = getDeviceTag();
+
+        final int CHUNK = 50;
+        StringBuilder inClause = new StringBuilder();
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>(1);
+        int done = 0;
+
+        for (int start = 0; start < targets.size(); start += CHUNK) {
+            int end = Math.min(start + CHUNK, targets.size());
+            inClause.setLength(0);
+            for (int i = start; i < end; i++) {
+                ContactItem item = targets.get(i);
+                for (Long rid : item.rawContactIds) {
+                    if (inClause.length() > 0) inClause.append(',');
+                    inClause.append(rid);
+                }
+                if (!item.phoneNorm.isEmpty()) {
+                    if (knownTagged.remove(item.phoneNorm)) knownDirty = true;
+                    JSONObject arch = new JSONObject();
+                    arch.put("name", item.displayName == null ? "" : item.displayName);
+                    arch.put("phone", item.phone);
+                    arch.put("deletedBy", dev);
+                    arch.put("deletedAt", nowMs);
+                    archivePatch.put(item.phoneNorm, arch);
+                    deletedPatch.put(item.phoneNorm, true);
+                    masterDeletePatch.put(item.phoneNorm, JSONObject.NULL);
+                }
+                if (newHistory.size() < 500) {
+                    HistoryEntry he = new HistoryEntry();
+                    he.rawContactId = item.primaryRawId;
+                    he.contactId = item.contactId;
+                    he.oldName = item.displayName.isEmpty() ? "(नाम खाली)" : item.displayName;
+                    he.newName = "हटाया गया (पक्का डिलीट)";
+                    he.phone = item.phone;
+                    he.time = nowStr;
+                    he.category = CAT_DELETED_DUP;
+                    newHistory.add(he);
+                }
+            }
+            if (inClause.length() > 0) {
+                ops.clear();
+                ops.add(ContentProviderOperation.newDelete(ContactsContract.RawContacts.CONTENT_URI)
+                        .withSelection(ContactsContract.RawContacts._ID + " IN (" + inClause + ")", null)
+                        .build());
+                try {
+                    cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                } catch (Exception ignored) {
+                }
+            }
+            done = end;
+            if (listener != null) listener.onProgress(done, targets.size());
+        }
+
+        if (knownDirty) {
+            prefs.edit().putStringSet("known_tagged_phones", knownTagged).apply();
+        }
+        allContacts.removeAll(targets);
+        appendHistory(newHistory);
+
+        final String fbUrl = getFirebaseUrl();
+        if (!fbUrl.isEmpty() && deletedPatch.length() > 0) {
+            try {
+                sendFirebasePatch(fbUrl + "/archived_contacts.json", archivePatch);
+                sendFirebasePatch(fbUrl + "/deleted_phones.json", deletedPatch);
+                sendFirebasePatch(fbUrl + "/shared_master.json", masterDeletePatch);
+            } catch (Exception ignored) {
+            }
+        }
+        return done;
+    }
+
+    private void sendFirebasePatch(String url, JSONObject payload) throws Exception {
+        if (payload == null || payload.length() == 0) return;
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setRequestMethod("PATCH");
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        conn.setConnectTimeout(8000);
+        conn.setReadTimeout(12000);
+        conn.setDoOutput(true);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        conn.getResponseCode();
+        conn.disconnect();
     }
 
     public void pushEditsToSharedMasterAsync(List<HistoryEntry> entries) {
