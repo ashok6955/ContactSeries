@@ -178,7 +178,7 @@
             android:layout_weight="1"
             android:backgroundTint="#334155"
             android:paddingHorizontal="4dp"
-            android:text="✅ Khata (0)"
+            android:text="✅ SK (0)"
             android:textAllCaps="false"
             android:textColor="#4ADE80"
             android:textSize="11sp"

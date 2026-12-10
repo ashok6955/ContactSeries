@@ -1,5 +1,8 @@
 # Personal contacts data, backups, and credentials (NEVER push to GitHub)
 contacts*.csv
+*.csv
+*.vcf
+khata_master_backup.json
 backup/
 data/
 output/

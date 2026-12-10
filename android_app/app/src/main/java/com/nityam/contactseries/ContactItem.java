@@ -37,7 +37,7 @@ public class ContactItem {
 
     public boolean isSeries() {
         String n = displayName.trim();
-        return hasPrefixAndDigits(n, "Khata ") || hasPrefixAndDigits(n, "खाता ");
+        return hasPrefixAndDigits(n, "SK ") || hasPrefixAndDigits(n, "SK");
     }
 
     public boolean isFraud() {

@@ -610,7 +610,7 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
             final int totalCnt = snap.size();
             runOnUiThread(() -> {
                 btnFilterPending.setText("⏳ बाकी (" + pCnt + ")");
-                btnFilterDone.setText("✅ Khata (" + dCnt + ")");
+                btnFilterDone.setText("✅ SK (" + dCnt + ")");
                 btnFilterAll.setText("📋 सभी (" + totalCnt + ")");
                 adapter.setItems(filtered);
                 onSelectionChanged();

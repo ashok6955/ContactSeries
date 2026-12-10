@@ -59,7 +59,7 @@ public class ContactRepository {
     private static final String TRANSFER_LOGS_FILE = "transfer_logs.json";
     private static final String PUBLIC_BACKUP_NAME = "ContactSeries_Permanent_Backup.json";
 
-    private static final Pattern S_PATTERN = Pattern.compile("^(?:Khata|खाता) (\\d+)$");
+    private static final Pattern S_PATTERN = Pattern.compile("^SK\\s*(\\d+)$");
     private static final Pattern FRAUD_PATTERN = Pattern.compile("^(?:Fraud CTM|फ्रॉड कस्टमर) (\\d+)$");
     private static final Pattern GROUP_PATTERN = Pattern.compile("^(?:Group CTM|ग्रुप सीटीएम) (\\d+)$");
 
@@ -166,7 +166,7 @@ public class ContactRepository {
         int next = nextAvailableNumber(getUsedNumbers(contacts, category));
         if (CAT_FRAUD.equals(category)) return "Fraud CTM " + next;
         if (CAT_GROUP.equals(category)) return "Group CTM " + next;
-        return "Khata " + next;
+        return "SK " + next;
     }
 
     public static String normalizePhone(String raw) {
@@ -477,7 +477,7 @@ public class ContactRepository {
 
             String newName = CAT_FRAUD.equals(category)
                     ? ("Fraud CTM " + nextNum)
-                    : (CAT_GROUP.equals(category) ? ("Group CTM " + nextNum) : ("Khata " + nextNum));
+                    : (CAT_GROUP.equals(category) ? ("Group CTM " + nextNum) : ("SK " + nextNum));
 
             addUpdateNameOpsForContact(ops, item.rawContactIds, newName, rawIdsWithName);
 
