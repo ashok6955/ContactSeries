@@ -411,7 +411,6 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
         tvStats.setText("⏳ फोन के सभी कॉन्टैक्ट्स लोड हो रहे हैं...");
         executor.execute(() -> {
             List<ContactItem> loaded = repo.loadAllContacts();
-            repo.syncPendingBackupsIfNeeded(loaded);
 
             String statsLine = String.format(
                     "कुल: %d | %s | %s | %s",
@@ -427,127 +426,12 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.L
                 allContacts.addAll(loaded);
                 btnHistory.setText("⚙️ Settings (" + histCount + ")");
                 tvStats.setText(statsLine);
+                tvStatus.setVisibility(View.VISIBLE);
+                tvStatus.setText("✅ SK मोड चालू (Auto-Sync व Auto-Delete बंद है)");
+                tvDupStatus.setVisibility(View.GONE);
                 applyFilter();
                 focusIncomingContact();
             });
-
-            // Automatic Duplicate Cleanup + 4-phone background sync on dedicated syncExecutor
-            if (!isUpdatingBatch && !isSyncRunning) {
-                syncExecutor.execute(() -> {
-                    if (isUpdatingBatch || isSyncRunning) return;
-                    isSyncRunning = true;
-                    runOnUiThread(() -> {
-                        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                        tvStatus.setVisibility(View.VISIBLE);
-                        tvStatus.setText("🔄 नया सिंक: चालू हो रहा है...");
-                        tvDupStatus.setVisibility(View.VISIBLE);
-                        tvDupStatus.setText("🧹 डबल/अमान्य साफ: सिंक के साथ चालू...");
-                    });
-                    try {
-                        List<ContactItem> working = new ArrayList<>(loaded);
-                        ContactRepository.SyncResult sr = repo.autoFourPhoneSync(working, msg ->
-                                runOnUiThread(() -> tvStatus.setText("🔄 सिंक: " + msg)));
-                        runOnUiThread(() -> {
-                            tvStatus.setVisibility(View.VISIBLE);
-                            if (sr.renamedLocally > 0 || sr.addedLocally > 0 || sr.pushedToMaster > 0) {
-                                tvStatus.setText("🔄 सिंक: ✅ " + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े, " + sr.pushedToMaster + " भेजे");
-                            } else {
-                                tvStatus.setText("🔄 सिंक: ✅ सब अप-टू-डेट (नए नंबर पर नज़र जारी)");
-                            }
-                        });
-                        if ((sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
-                            List<ContactItem> midRefreshed = repo.loadAllContacts();
-                            working = new ArrayList<>(midRefreshed);
-                            String midStats = String.format(
-                                    "कुल: %d | %s | %s | %s",
-                                    midRefreshed.size(),
-                                    repo.peekNextCode(midRefreshed, ContactRepository.CAT_SERIES),
-                                    repo.peekNextCode(midRefreshed, ContactRepository.CAT_FRAUD),
-                                    repo.peekNextCode(midRefreshed, ContactRepository.CAT_GROUP)
-                            );
-                            int midHist = repo.loadHistory().size();
-                            runOnUiThread(() -> {
-                                if (isUpdatingBatch) return;
-                                allContacts.clear();
-                                allContacts.addAll(midRefreshed);
-                                btnHistory.setText("⚙️ Settings (" + midHist + ")");
-                                tvStats.setText(midStats);
-                                applyFilter();
-                            });
-                        }
-                        final List<ContactItem> workingRef = working;
-                        final long dupStartMs = System.currentTimeMillis();
-                        int dupCleaned = repo.cleanAllDuplicates(workingRef, (d, t) -> {
-                            long elapsedSec = Math.max(1L, (System.currentTimeMillis() - dupStartMs) / 1000L);
-                            String etaText = "";
-                            if (d >= 50 && t > d) {
-                                long remSec = ((long) (t - d) * elapsedSec) / d;
-                                etaText = remSec >= 60 ? (" (~" + ((remSec + 59) / 60) + " min बाकी)") : (" (~" + remSec + " sec बाकी)");
-                            }
-                            final int pendingDup = Math.max(0, t - d);
-                            final String msg = "🧹 डबल साफ: " + d + " किए • " + pendingDup + " बाकी • कुल " + t + etaText;
-                            runOnUiThread(() -> {
-                                tvDupStatus.setVisibility(View.VISIBLE);
-                                tvDupStatus.setText(msg);
-                            });
-                        }, () -> {
-                            try {
-                                runOnUiThread(() -> tvStatus.setText("🔄 सिंक: नए कॉन्टैक्ट चेक हो रहे हैं..."));
-                                ContactRepository.SyncResult midSr = repo.autoFourPhoneSync(workingRef, null);
-                                runOnUiThread(() -> {
-                                    if (midSr.renamedLocally > 0 || midSr.addedLocally > 0 || midSr.pushedToMaster > 0) {
-                                        tvStatus.setText("🔄 सिंक: ✅ +" + midSr.addedLocally + " नए, " + midSr.renamedLocally + " अपडेट (साथ-साथ चालू)");
-                                    } else {
-                                        tvStatus.setText("🔄 सिंक: ✅ लाइव चालू (कोई नया बदलाव नहीं)");
-                                    }
-                                });
-                            } catch (Exception ignored) {
-                            }
-                        });
-                        if ((dupCleaned > 0 || sr.renamedLocally > 0 || sr.addedLocally > 0) && !isUpdatingBatch) {
-                            List<ContactItem> refreshed = repo.loadAllContacts();
-                            String refStats = String.format(
-                                    "कुल: %d | %s | %s | %s",
-                                    refreshed.size(),
-                                    repo.peekNextCode(refreshed, ContactRepository.CAT_SERIES),
-                                    repo.peekNextCode(refreshed, ContactRepository.CAT_FRAUD),
-                                    repo.peekNextCode(refreshed, ContactRepository.CAT_GROUP)
-                            );
-                            int refHist = repo.loadHistory().size();
-                            runOnUiThread(() -> {
-                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                                if (isUpdatingBatch) return;
-                                allContacts.clear();
-                                allContacts.addAll(refreshed);
-                                btnHistory.setText("⚙️ Settings (" + refHist + ")");
-                                tvStats.setText(refStats);
-                                applyFilter();
-                                tvStatus.setVisibility(View.VISIBLE);
-                                tvStatus.setText("🔄 सिंक: ✅ पूरा (" + sr.renamedLocally + " अपडेट, " + sr.addedLocally + " नए जुड़े)");
-                                tvDupStatus.setVisibility(View.VISIBLE);
-                                tvDupStatus.setText("🧹 डबल/गलत नंबर साफ: ✅ " + dupCleaned + " साफ हुए");
-                            });
-                        } else {
-                            runOnUiThread(() -> {
-                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                                tvStatus.setVisibility(View.VISIBLE);
-                                tvStatus.setText("🔄 सिंक: ✅ सब अप-टू-डेट है (" + sr.pushedToMaster + " भेजे)");
-                                tvDupStatus.setVisibility(View.VISIBLE);
-                                tvDupStatus.setText("🧹 डबल/गलत नंबर साफ: ✅ 0 मिले");
-                            });
-                        }
-                    } catch (Exception e) {
-                        runOnUiThread(() -> {
-                            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                            tvStatus.setVisibility(View.VISIBLE);
-                            tvStatus.setText("⚠️ Sync रुका: " + e.getMessage());
-                        });
-                    } finally {
-                        isSyncRunning = false;
-                        contactsChangedExternally = false;
-                    }
-                });
-            }
         });
     }
 

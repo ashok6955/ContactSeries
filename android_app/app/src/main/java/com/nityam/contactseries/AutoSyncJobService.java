@@ -37,26 +37,9 @@ public class AutoSyncJobService extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
-        boolean readOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
-        boolean writeOk = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED;
-        if (!readOk || !writeOk) {
-            jobFinished(params, false);
-            return false;
-        }
-
-        Executors.newSingleThreadExecutor().execute(() -> {
-            try {
-                ContactRepository repo = new ContactRepository(getApplicationContext());
-                List<ContactItem> contacts = repo.loadAllContacts();
-                repo.autoFourPhoneSync(contacts, null);
-                repo.syncPendingBackupsIfNeeded(contacts);
-                repo.cleanAllDuplicates(contacts, null);
-            } catch (Exception ignored) {
-            } finally {
-                jobFinished(params, false);
-            }
-        });
-        return true;
+        // Auto-sync and auto-delete disabled per user request; manual SK mode only.
+        jobFinished(params, false);
+        return false;
     }
 
     @Override

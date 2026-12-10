@@ -1799,36 +1799,7 @@ public class ContactRepository {
     }
 
     public void pushEditsToSharedMasterAsync(List<HistoryEntry> entries) {
-        final String fbUrl = getFirebaseUrl();
-        if (fbUrl.isEmpty() || entries == null || entries.isEmpty()) return;
-        new Thread(() -> {
-            try {
-                JSONObject patch = new JSONObject();
-                long nowMs = System.currentTimeMillis();
-                for (HistoryEntry he : entries) {
-                    if (CAT_DELETED_DUP.equals(he.category) || CAT_DELETED_FOREIGN.equals(he.category) || CAT_DELETED_NO_PHONE.equals(he.category)) continue;
-                    String pNorm = normalizePhone(he.phone);
-                    if (pNorm.isEmpty() || he.newName == null || he.newName.trim().isEmpty()) continue;
-                    JSONObject obj = new JSONObject();
-                    obj.put("name", he.newName.trim());
-                    obj.put("phone", he.phone);
-                    obj.put("sourceDevice", getDeviceTag());
-                    obj.put("updatedAt", nowMs);
-                    patch.put(pNorm, obj);
-                }
-                if (patch.length() == 0) return;
-                HttpURLConnection conn = (HttpURLConnection) new URL(fbUrl + "/shared_master.json").openConnection();
-                conn.setRequestMethod("PATCH");
-                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-                conn.setDoOutput(true);
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(patch.toString().getBytes(StandardCharsets.UTF_8));
-                }
-                conn.getResponseCode();
-                conn.disconnect();
-            } catch (Exception ignored) {
-            }
-        }).start();
+        // Auto-sync to Firebase shared_master disabled per user request.
     }
 
     public void syncPendingBackupsIfNeeded(List<ContactItem> allContacts) {
